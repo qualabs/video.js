@@ -287,9 +287,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
       if (__DEV__) console.warn('[openmoq-video] Failed to load the source.', cause);
 
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const error = new MediaError(undefined, MediaError.MEDIA_ERR_NETWORK, true);
 
-      this.#failLoad(new MediaError(message, MediaError.MEDIA_ERR_NETWORK, true));
+      error.data = cause;
+      this.#failLoad(error);
     });
   }
 
@@ -390,7 +391,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (this.#error) return;
 
     this.#error = error;
-    this.dispatchEvent(new Event('error'));
+    this.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
   }
 
   #failLoad(error: MediaError): void {
