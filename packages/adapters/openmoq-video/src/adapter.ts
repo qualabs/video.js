@@ -336,6 +336,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const video = this.#video;
     if (generation !== this.#generation || !source?.url || !source.namespace || !video) return;
 
+    if (!Player.isSupported()) {
+      this.#fail(new MediaError(undefined, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true));
+      return;
+    }
+
     const canvas = video.parentNode?.querySelector('canvas') ?? null;
     // Playa may build a LOC renderer even after `destroy()`, so it always gets a canvas. LOC video without a real one
     // fails at `ready`.

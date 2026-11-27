@@ -18,7 +18,7 @@ function createElement(): OpenMoqVideo {
 
 describe('OpenMoqVideo', () => {
   beforeEach(() => {
-    // Playa opens a WebTransport session on load; one that never connects keeps the load pending.
+    // Playa needs WebTransport in a secure context and a decoder. A session that never connects keeps the load pending.
     vi.stubGlobal(
       'WebTransport',
       class {
@@ -27,6 +27,8 @@ describe('OpenMoqVideo', () => {
         close() {}
       }
     );
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('VideoDecoder', class {});
   });
 
   afterEach(() => {
