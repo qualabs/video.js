@@ -336,8 +336,13 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const video = this.#video;
     if (generation !== this.#generation || !source?.url || !source.namespace || !video) return;
 
-    if (!Player.isSupported()) {
-      this.#fail(new MediaError(undefined, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true));
+    const support = Player.checkSupport();
+
+    if (!support.supported) {
+      const error = new MediaError(undefined, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true);
+
+      error.data = support;
+      this.#fail(error);
       return;
     }
 
