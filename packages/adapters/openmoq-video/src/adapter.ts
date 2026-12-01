@@ -1,5 +1,5 @@
 import { type Level, Player, type PlayerOptions, type PlayerState } from '@openmoq/playa';
-import { PlayerErrorCode } from '@openmoq/player';
+import { PlayerErrorCode } from '@openmoq/player'; // Temporary until openmoq/moq-playa#95 exports it from Playa.
 import {
   MediaError,
   MediaReadyState,
@@ -307,7 +307,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const canvas = this.#canvas;
     if (generation !== this.#generation || !source?.url || !source.namespace || !video || !canvas) return;
 
-    const support = Player.checkSupport();
+    const support = Player.checkSupport(); // Counts WebSocket as supported until openmoq/moq-playa#96.
 
     if (!support.supported) {
       const error = new MediaError(undefined, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true);
