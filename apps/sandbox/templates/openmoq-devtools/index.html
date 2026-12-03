@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Sandbox — OpenMoQ Video + Playa DevTools</title>
+  </head>
+  <body class="bg-zinc-100 font-sans text-zinc-950">
+    <main class="mx-auto flex max-w-4xl flex-col gap-4 p-4">
+      <p class="text-sm">
+        Scratch page (rafael/devtools-sandbox). Configure it with query params, see
+        <code>apps/sandbox/DEVTOOLS-SANDBOX.md</code>. Open it as a top-level tab, not inside the sandbox shell.
+      </p>
+      <p id="status" class="font-mono text-xs">Not connected.</p>
+      <live-video-player>
+        <live-video-skin class="sandbox-video-frame w-full">
+          <openmoq-video class="block h-full w-full"></openmoq-video>
+        </live-video-skin>
+      </live-video-player>
+      <section class="flex flex-col gap-1">
+        <h2 class="text-sm font-semibold">createStatsSource(engine).getStats(), every second</h2>
+        <p id="diagnostics" class="font-mono text-xs"></p>
+        <pre id="stats" class="max-h-[32rem] overflow-auto rounded bg-white p-2 font-mono text-xs">No report yet.</pre>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

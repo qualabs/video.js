@@ -13,6 +13,8 @@
   "dependencies": {
     "@base-ui/react": "^1.6.0",
     "@heroicons/react": "^2.2.0",
+    "@openmoq/devtools": "link:../../.playa/packages/devtools",
+    "@openmoq/player": "link:../../.playa/packages/player",
     "@videojs/cdn": "workspace:*",
     "@videojs/cloudflare-video": "workspace:*",
     "@videojs/core": "workspace:*",
