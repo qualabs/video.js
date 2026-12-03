@@ -396,6 +396,12 @@ importers:
       '@heroicons/react':
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.0)
+      '@openmoq/devtools':
+        specifier: link:../../.playa/packages/devtools
+        version: link:../../.playa/packages/devtools
+      '@openmoq/player':
+        specifier: link:../../.playa/packages/player
+        version: link:../../.playa/packages/player
       '@videojs/cdn':
         specifier: workspace:*
         version: link:../../packages/cdn
@@ -759,8 +765,8 @@ importers:
   packages/adapters/openmoq-video:
     dependencies:
       '@openmoq/playa':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: link:../../../.playa/packages/playa
+        version: link:../../../.playa/packages/playa
       '@videojs/media':
         specifier: workspace:*
         version: link:../../media
@@ -4095,33 +4101,6 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
-
-  '@openmoq/browser@0.7.0':
-    resolution: {integrity: sha512-IsrxBN5Q57V13NOeMat71l02MvNkiw4S58IbIr7igTI53UJJqNJBDGd/t0p5Zlf3qD/ZPVEy6Suzc1yD0c+xcg==}
-
-  '@openmoq/loc@0.7.0':
-    resolution: {integrity: sha512-Kvzj4AbyjkXEp+7nRIbPYMc+G0gXJHtTxXWMukbA/gsObtRsqxVL7zXUzxGTcwqeNAr+nT4ozpfUio8j7v9Kzw==}
-
-  '@openmoq/locmaf@0.7.0':
-    resolution: {integrity: sha512-dGxEA6gJstH5LZmV6OssC3PUOfSsPRCOHH5AVg1UHdubUBdoWc3cY0yYYDcpGwjgUVkt/j7+SLXcQEuWaALgvg==}
-
-  '@openmoq/msf@0.7.0':
-    resolution: {integrity: sha512-cGGHbBgVdcOdxf8VJGF1LrQpAD/G9WcqLkkO/m86B4v3YJaGhZ5A5DKkUrWHT67oa+gqj5PhFV6eB2CBSFZ82g==}
-
-  '@openmoq/playa@0.7.0':
-    resolution: {integrity: sha512-a171Bf8DAEqbzWzPkOS3wXeq1ZIwPjTOX4Azf6eOosCZ2fIs7jsj+hQPSYmguDyEeES3YvOek3cDq9gWsZ9hvA==}
-
-  '@openmoq/playback@0.7.0':
-    resolution: {integrity: sha512-XncIdBpf0FwkjwllZVRwIfgk2vO1tK18DB4sdRd69/3+md+0KLWGmUKyC6jfxOH2WcujrS9DD3O2x9UF1SQWrQ==}
-
-  '@openmoq/player@0.7.0':
-    resolution: {integrity: sha512-wZBNRfB10vV1YeXzLVWbE7yi5kZMYoHO/lL7yFzKtEfyorkEdUJT5TY8dzJi4xnb2CXflM7JjcKwGEo9aVk4Yg==}
-
-  '@openmoq/transport@0.7.0':
-    resolution: {integrity: sha512-wn+Ckk9ocHjvJzyi0MS+UUtdFbSTj/0iLnVcOqejIrY8la2Kt1Bkoi7gqnF0/JgKGfA2vbk1RjHWpA8gvx5crQ==}
-
-  '@openmoq/webtransport@0.7.0':
-    resolution: {integrity: sha512-YtbdcSzLVxQmsO/tiTd/q/dVBmNsopmWCUyMk8Erbj4/odWwT98/jsLdIrbMEl/Yiuoio5KUAVYB/TPx7PWMIQ==}
 
   '@opentelemetry/api-logs@0.214.0':
     resolution: {integrity: sha512-40lSJeqYO8Uz2Yj7u94/SJWE/wONa7rmMKjI1ZcIjgf3MHNHv1OZUCrCETGuaRF62d5pQD1wKIW+L4lmSMTzZA==}
@@ -8385,9 +8364,6 @@ packages:
     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
     engines: {node: '>=8.6.0'}
 
-  fast-json-patch@3.1.1:
-    resolution: {integrity: sha512-vf6IHUX2SBcA+5/+4883dsIjpBTqmfBjmYiWK1savxQmFk4JfBMLa7ynTYOs1Rolp/T1betJxHiGD3g1Mn8lUQ==}
-
   fast-safe-stringify@2.1.1:
     resolution: {integrity: sha512-W+KJc2dmILlPplD/H4K9l9LcAHAfPtP6BY84uVLXQ6Evcz9Lcg33Y2z1IVblT6xdY54PXYVHEv+0Wpq8Io6zkA==}
 
@@ -8858,6 +8834,7 @@ packages:
   image-size@2.0.2:
     resolution: {integrity: sha512-IRqXKlaXwgSMAMtpNzZa1ZAe8m+Sa1770Dhk8VkSsP9LS+iHD62Zd8FQKs8fbPiagBE7BzoFX23cxFnwshpV6w==}
     engines: {node: '>=16.x'}
+    deprecated: Use latest 2.x please
     hasBin: true
 
   immediate@3.0.6:
@@ -14364,17 +14341,17 @@ snapshots:
       nanostores: 1.1.1
       react: 19.3.0
 
-  '@napi-rs/wasm-runtime@1.2.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
-    dependencies:
-      '@emnapi/core': 1.10.0
-      '@emnapi/runtime': 1.10.0
-      '@tybys/wasm-util': 0.10.3
-    optional: true
-
   '@napi-rs/wasm-runtime@1.2.4(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
+      '@tybys/wasm-util': 0.10.3
+    optional: true
+
+  '@napi-rs/wasm-runtime@1.2.5(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
+    dependencies:
+      '@emnapi/core': 1.10.0
+      '@emnapi/runtime': 1.10.0
       '@tybys/wasm-util': 0.10.3
     optional: true
 
@@ -14780,50 +14757,6 @@ snapshots:
     dependencies:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
-
-  '@openmoq/browser@0.7.0':
-    dependencies:
-      '@openmoq/loc': 0.7.0
-      '@openmoq/playback': 0.7.0
-      '@openmoq/player': 0.7.0
-      '@openmoq/webtransport': 0.7.0
-
-  '@openmoq/loc@0.7.0':
-    dependencies:
-      '@openmoq/transport': 0.7.0
-
-  '@openmoq/locmaf@0.7.0': {}
-
-  '@openmoq/msf@0.7.0':
-    dependencies:
-      fast-json-patch: 3.1.1
-
-  '@openmoq/playa@0.7.0':
-    dependencies:
-      '@openmoq/browser': 0.7.0
-      '@openmoq/msf': 0.7.0
-      '@openmoq/player': 0.7.0
-      '@openmoq/webtransport': 0.7.0
-
-  '@openmoq/playback@0.7.0':
-    dependencies:
-      '@openmoq/loc': 0.7.0
-      '@openmoq/transport': 0.7.0
-
-  '@openmoq/player@0.7.0':
-    dependencies:
-      '@openmoq/loc': 0.7.0
-      '@openmoq/locmaf': 0.7.0
-      '@openmoq/msf': 0.7.0
-      '@openmoq/playback': 0.7.0
-      '@openmoq/transport': 0.7.0
-      '@openmoq/webtransport': 0.7.0
-
-  '@openmoq/transport@0.7.0': {}
-
-  '@openmoq/webtransport@0.7.0':
-    dependencies:
-      '@openmoq/transport': 0.7.0
 
   '@opentelemetry/api-logs@0.214.0':
     dependencies:
@@ -15841,7 +15774,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.10.0
       '@emnapi/runtime': 1.10.0
-      '@napi-rs/wasm-runtime': 1.2.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)
+      '@napi-rs/wasm-runtime': 1.2.5(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)
     optional: true
 
   '@rolldown/binding-win32-arm64-msvc@1.0.0-rc.17':
@@ -16755,7 +16688,7 @@ snapshots:
 
   '@typescript/typescript6@6.0.0':
     dependencies:
-      typescript: 6.0.2
+      typescript: 6.0.3
 
   '@ungap/structured-clone@1.3.0': {}
 
@@ -17934,7 +17867,7 @@ snapshots:
 
   babel-plugin-react-compiler@1.0.0:
     dependencies:
-      '@babel/types': 7.29.8
+      '@babel/types': 7.29.11
     optional: true
 
   babel-plugin-syntax-hermes-parser@0.34.0:
@@ -19165,8 +19098,6 @@ snapshots:
       glob-parent: 5.1.2
       merge2: 1.4.1
       micromatch: 4.0.8
-
-  fast-json-patch@3.1.1: {}
 
   fast-safe-stringify@2.1.1: {}
 

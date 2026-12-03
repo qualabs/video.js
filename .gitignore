@@ -205,3 +205,6 @@ packages/spf/test-fixtures/streams/*
 # Local archive for reference (not committed)
 /.archive/
 .vitest/
+
+# Scratch (rafael/devtools-sandbox): symlink to a local Playa clone, see apps/sandbox/DEVTOOLS-SANDBOX.md
+/.playa
