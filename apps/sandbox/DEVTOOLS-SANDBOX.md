@@ -35,7 +35,7 @@ Rebuild Playa (`pnpm -r build` in the clone) after pulling it; the sandbox reads
 4. Open the page in its own tab, not inside the sandbox shell: the diagnostic bridge refuses to install in an iframe.
    `http://localhost:5173/openmoq-devtools/?url=<relay>&ns=<namespace>&v=<draft>&packaging=cmaf|loc`
 5. In Chrome, go to `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose `<moq-playa>/tools/devtools-extension/dist`.
-6. Open DevTools on the sandbox tab, go to the **Playa** panel and click **Attach to page** (the `Attach | Probe` toggle beside it only switches the panel's mode). Chrome asks once to grant the origin (`http://localhost:5173`); after that the panel attaches by itself while it is open on that origin.
+6. Open DevTools on the sandbox tab, docked to its window (⋮ → *Dock side*: bottom, left or right; the panel does not attach reliably with DevTools undocked into a separate window), go to the **Playa** panel and click **Attach to page** (the `Attach | Probe` toggle beside it only switches the panel's mode). Chrome asks once to grant the origin (`http://localhost:5173`); after that the panel attaches by itself while it is open on that origin.
 
 Below the player, the page prints whether the bridge and the diagnostics are installed, then the full `getStats()` report, refreshed every second. `globalThis.devtoolsSandbox` exposes the media element, the registry and the last report in the console.
 
