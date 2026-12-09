@@ -5,6 +5,7 @@ import { listen } from '@videojs/utils/events';
 import {
   appendSample,
   type CatalogEvent,
+  type EstablishedEvent,
   type PlayaCatalogTrack,
   type PlayaInfo,
   type PlayaPlayer,
@@ -136,6 +137,12 @@ export const playaStatsFeature = definePlayerFeature({
         update({ playaSession: session });
       };
 
+      // Playa 0.7.0 announces `selectedVersion` as 0n, but its connection already holds the negotiated draft.
+      const syncEstablished = (event: EstablishedEvent) => {
+        session = { ...session, draft: source.diagnosticSnapshot().connections[0]?.connection.draftVersion ?? null };
+        syncSession(event);
+      };
+
       const unsubscribes = [
         player.on('ready', () => {
           syncInfo();
@@ -151,7 +158,7 @@ export const playaStatsFeature = definePlayerFeature({
         source.on('track_unsubscribed', syncSubscriptions),
         source.on('track_subscribe_failed', syncFailure),
         source.on('session_connecting', syncSession),
-        source.on('session_established', syncSession),
+        source.on('session_established', syncEstablished),
         source.on('session_closed', syncSession),
       ];
 

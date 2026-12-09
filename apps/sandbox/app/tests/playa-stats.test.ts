@@ -82,10 +82,11 @@ class TestDiagnosticSource extends TestEmitter {
   readyState = 0;
   readyStateLabel = 'HAVE_NOTHING';
   stats = { sessionAgeMs: 0, framesDecoded: 30, videoPlaybackQuality: null };
+  connections: { connection: TestConnection }[] = [];
   subscriptions: ReturnType<typeof activeSubscription>[] = [];
 
   diagnosticSnapshot() {
-    return { subscriptions: this.subscriptions };
+    return { connections: this.connections, subscriptions: this.subscriptions };
   }
 }
 
@@ -133,6 +134,7 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
   const source = engine.diagnosticSource;
 
   source.emit('session_connecting', { type: 'session_connecting', url: URL });
+  source.connections = [{ connection: CONNECTION }];
   source.emit('session_established', { type: 'session_established', selectedVersion: 0n });
   source.emit('catalog_received', { type: 'catalog_received', catalog: { version: 1, tracks: CATALOG_TRACKS } });
   source.subscriptions = [activeSubscription('video', 'video', 2n)];
@@ -183,7 +185,7 @@ describe('playaStatsFeature', () => {
         audioTracks: [AUDIO_TRACK],
         currentAudioTrack: 0,
       },
-      playaSession: { url: URL, draft: null, state: 'established', close: null },
+      playaSession: { url: URL, draft: 16, state: 'established', close: null },
       playaStats: { latest: null, history: [] },
     });
   });

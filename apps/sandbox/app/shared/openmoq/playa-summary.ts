@@ -12,10 +12,9 @@ type CatalogTrack = CatalogEvent['catalog']['tracks'][number];
 
 export type SubscribeFailedEvent = PlayerEventMap['track_subscribe_failed'];
 
-export type SessionEvent =
-  | PlayerEventMap['session_connecting']
-  | PlayerEventMap['session_established']
-  | PlayerEventMap['session_closed'];
+export type EstablishedEvent = PlayerEventMap['session_established'];
+
+export type SessionEvent = PlayerEventMap['session_connecting'] | EstablishedEvent | PlayerEventMap['session_closed'];
 
 interface PlayaPlayerClass {
   new (...args: never[]): PlayaPlayer;
@@ -129,7 +128,6 @@ export function toPlayaSession(session: PlayaSession, event: SessionEvent): Play
   switch (event.type) {
     case 'session_connecting':
       return { url: event.url, draft: null, state: 'connecting', close: null };
-    // Playa 0.7.0 announces `selectedVersion` as 0n, so the negotiated draft stays unknown.
     case 'session_established':
       return { ...session, state: 'established' };
     case 'session_closed':
