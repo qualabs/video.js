@@ -291,6 +291,9 @@ describe('playaStatsFeature', () => {
     const slices = selectPlayaStats(store.state);
 
     media.engine = null;
+    engine.state = 'idle';
+    engine.emit('statechange', { state: 'idle' });
+    engine.diagnosticSource.emit('session_closed', { type: 'session_closed', reason: 'destroyed' });
     vi.advanceTimersByTime(2_000);
 
     expect(selectPlayaStats(store.state)).toEqual(slices);
@@ -337,6 +340,6 @@ describe('playaStatsFeature', () => {
 
     const slices = selectPlayaStats(store.state);
 
-    expect(structuredClone(slices)).toEqual(slices);
+    expect(structuredClone(slices)).toStrictEqual(slices);
   });
 });

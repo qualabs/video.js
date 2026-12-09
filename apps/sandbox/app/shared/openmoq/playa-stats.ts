@@ -94,11 +94,17 @@ export const playaStatsFeature = definePlayerFeature({
       let session = createPlayaStatsState().playaSession;
       let history: PlayaStatsSample[] = [];
 
-      const syncInfo = () => set({ playaInfo: toPlayaInfo(player) });
+      // A failed load drops the engine without an event and Playa's teardown still emits, so only the current engine
+      // writes: the data from the failure stays until the next source.
+      const update = (patch: Partial<PlayaStatsState>) => {
+        if (media.engine === player) set(patch);
+      };
+
+      const syncInfo = () => update({ playaInfo: toPlayaInfo(player) });
 
       const syncCatalog = (patch: Partial<PlayaCatalog>) => {
         catalog = { ...catalog, ...patch };
-        set({ playaCatalog: catalog });
+        update({ playaCatalog: catalog });
       };
 
       const syncSelection = () => syncCatalog(readSelection(player));
@@ -114,7 +120,7 @@ export const playaStatsFeature = definePlayerFeature({
 
       const syncSession = (event: SessionEvent) => {
         session = toPlayaSession(session, event);
-        set({ playaSession: session });
+        update({ playaSession: session });
       };
 
       const unsubscribes = [
@@ -135,8 +141,7 @@ export const playaStatsFeature = definePlayerFeature({
         source.on('session_closed', syncSession),
       ];
 
-      // `readyState` has no event, so info is refreshed with each sample. A failed load leaves no engine without an
-      // event, so sampling stops there and the last data stays until the next source.
+      // `readyState` has no event, so info is refreshed with each sample.
       const sample = () => {
         if (media.engine !== player) {
           clearInterval(interval);
@@ -161,7 +166,7 @@ export const playaStatsFeature = definePlayerFeature({
       );
 
       syncInfo();
-      set({ playaCatalog: catalog });
+      update({ playaCatalog: catalog });
     };
 
     // The adapter builds a new Playa player per source and reports it as `engine` from `loadstart`.
