@@ -581,7 +581,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 }
 
-/** @internal */
+/**
+ * @fires sourcechange - Fired when `source` changes, either directly or by setting a new `src`. Read `source` for the
+ *   new value.
+ * @internal
+ */
 export class OpenMoqAdapter extends OpenMoqMediaTracksMixin(MediaTracksMixin(OpenMoqAdapterCore)) {}
 
 // Every field counts, including any `PlayerOptions` field passed beside the typed ones, since the Player gets them all.
