@@ -1,4 +1,4 @@
-import type { PlayerStats, SupportReport } from '@openmoq/player';
+import type { PlayerDiagnosticSubscription, PlayerStats, SupportReport } from '@openmoq/player';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -8,10 +8,11 @@ import {
   type PlayaSession,
   type PlayaStatsSample,
   toPlayaCatalogTracks,
+  toPlayaFailedSubscription,
   toPlayaInfo,
   toPlayaSession,
   toPlayaStatsSample,
-  toPlayaSubscription,
+  toPlayaSubscriptions,
 } from '../shared/openmoq/playa-summary';
 
 const SUPPORT: SupportReport = {
@@ -137,20 +138,23 @@ describe('toPlayaCatalogTracks', () => {
   });
 });
 
-describe('toPlayaSubscription', () => {
-  it('turns a subscribed track into strings', () => {
-    const subscription = toPlayaSubscription({
-      type: 'track_subscribed',
-      trackName: 'video',
-      mediaType: 'video',
-      requestId: 4n,
-    });
+describe('toPlayaSubscriptions', () => {
+  it('copies the name, media type and request id of each active subscription', () => {
+    // SAFETY: the summary never reads the connection, which the store must not hold.
+    const connection = {} as PlayerDiagnosticSubscription['connection'];
+    const subscriptions = toPlayaSubscriptions([
+      { connection, requestId: 4n, trackAlias: 1n, namespace: ['live'], name: 'video', mediaType: 'video' },
+    ]);
 
-    expect(subscription).toEqual({ trackName: 'video', mediaType: 'video', requestId: '4', status: 'subscribed' });
+    expect(subscriptions).toStrictEqual([
+      { trackName: 'video', mediaType: 'video', requestId: '4', status: 'subscribed' },
+    ]);
   });
+});
 
-  it('keeps the error code and reason of a failed subscription', () => {
-    const subscription = toPlayaSubscription({
+describe('toPlayaFailedSubscription', () => {
+  it('keeps the error code and reason', () => {
+    const subscription = toPlayaFailedSubscription({
       type: 'track_subscribe_failed',
       trackName: 'audio',
       mediaType: 'audio',

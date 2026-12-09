@@ -1,4 +1,4 @@
-import type { PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
+import type { PlayerDiagnosticSubscription, PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
 import type { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
@@ -10,7 +10,7 @@ export type CatalogEvent = PlayerEventMap['catalog_received'] | PlayerEventMap['
 
 type CatalogTrack = CatalogEvent['catalog']['tracks'][number];
 
-export type SubscriptionEvent = PlayerEventMap['track_subscribed'] | PlayerEventMap['track_subscribe_failed'];
+export type SubscribeFailedEvent = PlayerEventMap['track_subscribe_failed'];
 
 export type SessionEvent =
   | PlayerEventMap['session_connecting']
@@ -42,7 +42,7 @@ export interface PlayaCatalogTrack {
 
 export interface PlayaSubscription {
   trackName: string;
-  mediaType: SubscriptionEvent['mediaType'];
+  mediaType: PlayerDiagnosticSubscription['mediaType'];
   requestId: string;
   status: 'subscribed' | 'failed';
   errorCode?: string;
@@ -105,16 +105,20 @@ export function toPlayaCatalogTracks(tracks: readonly CatalogTrack[]): PlayaCata
   }));
 }
 
-export function toPlayaSubscription(event: SubscriptionEvent): PlayaSubscription {
-  const { trackName, mediaType } = event;
-  const requestId = String(event.requestId);
-
-  if (event.type === 'track_subscribed') return { trackName, mediaType, requestId, status: 'subscribed' };
-
-  return {
-    trackName,
+export function toPlayaSubscriptions(subscriptions: readonly PlayerDiagnosticSubscription[]): PlayaSubscription[] {
+  return subscriptions.map(({ name, mediaType, requestId }) => ({
+    trackName: name,
     mediaType,
-    requestId,
+    requestId: String(requestId),
+    status: 'subscribed',
+  }));
+}
+
+export function toPlayaFailedSubscription(event: SubscribeFailedEvent): PlayaSubscription {
+  return {
+    trackName: event.trackName,
+    mediaType: event.mediaType,
+    requestId: String(event.requestId),
     status: 'failed',
     errorCode: String(event.errorCode),
     reason: event.reason,

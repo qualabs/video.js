@@ -63,10 +63,30 @@ class TestEmitter {
   }
 }
 
+/** Stands for the engine's `MoqtConnection`, which a store must never hold. */
+class TestConnection {
+  draftVersion = 16;
+
+  close(): void {
+    this.draftVersion = 0;
+  }
+}
+
+const CONNECTION = new TestConnection();
+
+function activeSubscription(name: string, mediaType: 'video' | 'audio', requestId: bigint) {
+  return { connection: CONNECTION, requestId, trackAlias: null, namespace: ['live'], name, mediaType };
+}
+
 class TestDiagnosticSource extends TestEmitter {
   readyState = 0;
   readyStateLabel = 'HAVE_NOTHING';
   stats = { sessionAgeMs: 0, framesDecoded: 30, videoPlaybackQuality: null };
+  subscriptions: ReturnType<typeof activeSubscription>[] = [];
+
+  diagnosticSnapshot() {
+    return { subscriptions: this.subscriptions };
+  }
 }
 
 class TestPlaya extends TestEmitter {
@@ -115,6 +135,7 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
   source.emit('session_connecting', { type: 'session_connecting', url: URL });
   source.emit('session_established', { type: 'session_established', selectedVersion: 0n });
   source.emit('catalog_received', { type: 'catalog_received', catalog: { version: 1, tracks: CATALOG_TRACKS } });
+  source.subscriptions = [activeSubscription('video', 'video', 2n)];
   source.emit('track_subscribed', { type: 'track_subscribed', trackName: 'video', mediaType: 'video', requestId: 2n });
 
   engine.activeMediaType = activeMediaType;
@@ -188,6 +209,7 @@ describe('playaStatsFeature', () => {
     const engine = new TestPlaya();
 
     engine.activeMediaType = 'canvas';
+    engine.diagnosticSource.subscriptions = [activeSubscription('video', 'video', 2n)];
 
     const { store } = setup(engine);
 
@@ -196,6 +218,9 @@ describe('playaStatsFeature', () => {
       { name: 'video', packaging: 'loc', role: 'video', isLive: true },
     ]);
     expect(store.state.playaCatalog?.levels).toEqual([LEVEL]);
+    expect(store.state.playaCatalog?.subscriptions).toEqual([
+      { trackName: 'video', mediaType: 'video', requestId: '2', status: 'subscribed' },
+    ]);
   });
 
   it('follows quality and audio changes', () => {
@@ -211,17 +236,12 @@ describe('playaStatsFeature', () => {
     expect(store.state.playaCatalog).toMatchObject({ currentLevel: 1, autoQuality: false, currentAudioTrack: 1 });
   });
 
-  it('keeps the latest subscription of each track', () => {
+  it('lists a refused subscription until its track is active', () => {
     const engine = new TestPlaya();
     const { store } = setup(engine);
     const source = engine.diagnosticSource;
 
-    source.emit('track_subscribed', {
-      type: 'track_subscribed',
-      trackName: 'video',
-      mediaType: 'video',
-      requestId: 2n,
-    });
+    source.subscriptions = [activeSubscription('audio', 'audio', 4n)];
     source.emit('track_subscribed', {
       type: 'track_subscribed',
       trackName: 'audio',
@@ -240,6 +260,51 @@ describe('playaStatsFeature', () => {
     expect(store.state.playaCatalog?.subscriptions).toEqual([
       { trackName: 'audio', mediaType: 'audio', requestId: '4', status: 'subscribed' },
       { trackName: 'video', mediaType: 'video', requestId: '6', status: 'failed', errorCode: '4', reason: 'not found' },
+    ]);
+
+    source.subscriptions = [...source.subscriptions, activeSubscription('video', 'video', 8n)];
+    source.emit('track_subscribed', {
+      type: 'track_subscribed',
+      trackName: 'video',
+      mediaType: 'video',
+      requestId: 8n,
+    });
+
+    expect(store.state.playaCatalog?.subscriptions).toEqual([
+      { trackName: 'audio', mediaType: 'audio', requestId: '4', status: 'subscribed' },
+      { trackName: 'video', mediaType: 'video', requestId: '8', status: 'subscribed' },
+    ]);
+  });
+
+  it('follows a rendition switch that sends no subscription event', () => {
+    const engine = new TestPlaya();
+    const source = engine.diagnosticSource;
+
+    source.subscriptions = [activeSubscription('video-720', 'video', 2n)];
+
+    const { store } = setup(engine);
+
+    source.subscriptions = [activeSubscription('video-360', 'video', 8n)];
+    vi.advanceTimersByTime(1_000);
+
+    expect(store.state.playaCatalog?.subscriptions).toEqual([
+      { trackName: 'video-360', mediaType: 'video', requestId: '8', status: 'subscribed' },
+    ]);
+  });
+
+  it('drops a track the relay ended', () => {
+    const engine = new TestPlaya();
+    const source = engine.diagnosticSource;
+
+    source.subscriptions = [activeSubscription('video', 'video', 2n), activeSubscription('audio', 'audio', 4n)];
+
+    const { store } = setup(engine);
+
+    source.subscriptions = [activeSubscription('audio', 'audio', 4n)];
+    source.emit('track_unsubscribed', { type: 'track_unsubscribed', trackName: 'video', reason: 'track ended' });
+
+    expect(store.state.playaCatalog?.subscriptions).toEqual([
+      { trackName: 'audio', mediaType: 'audio', requestId: '4', status: 'subscribed' },
     ]);
   });
 

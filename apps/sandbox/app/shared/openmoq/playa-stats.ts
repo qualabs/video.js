@@ -12,12 +12,13 @@ import {
   type PlayaStatsSample,
   type PlayaSubscription,
   type SessionEvent,
-  type SubscriptionEvent,
+  type SubscribeFailedEvent,
   toPlayaCatalogTracks,
+  toPlayaFailedSubscription,
   toPlayaInfo,
   toPlayaSession,
   toPlayaStatsSample,
-  toPlayaSubscription,
+  toPlayaSubscriptions,
 } from './playa-summary';
 
 const PLAYA_STATS_INTERVAL = 1_000;
@@ -88,9 +89,10 @@ export const playaStatsFeature = definePlayerFeature({
       // Playa 0.7.0 has no catalog getter, so a late bind sees the video tracks until the next catalog update.
       let catalog: PlayaCatalog = {
         tracks: toPlayaCatalogTracks(player.videoGroups.flatMap((group) => group.tracks)),
-        subscriptions: [],
+        subscriptions: toPlayaSubscriptions(source.diagnosticSnapshot().subscriptions),
         ...readSelection(player),
       };
+      let failures: PlayaSubscription[] = [];
       let session = createPlayaStatsState().playaSession;
       let history: PlayaStatsSample[] = [];
 
@@ -111,11 +113,22 @@ export const playaStatsFeature = definePlayerFeature({
 
       const syncTracks = (event: CatalogEvent) => syncCatalog({ tracks: toPlayaCatalogTracks(event.catalog.tracks) });
 
-      const syncSubscription = (event: SubscriptionEvent) => {
-        const subscription = toPlayaSubscription(event);
-        const others = catalog.subscriptions.filter(({ trackName }) => trackName !== subscription.trackName);
+      // Playa 0.7.0 switches renditions without subscription events, so the engine's active subscriptions are the
+      // source of truth; a refusal stays listed until its track is active.
+      const syncSubscriptions = () => {
+        const subscribed = toPlayaSubscriptions(source.diagnosticSnapshot().subscriptions);
+        const isActive = (failure: PlayaSubscription) =>
+          subscribed.some(({ trackName }) => trackName === failure.trackName);
 
-        syncCatalog({ subscriptions: [...others, subscription] });
+        failures = failures.filter((failure) => !isActive(failure));
+        syncCatalog({ subscriptions: [...subscribed, ...failures] });
+      };
+
+      const syncFailure = (event: SubscribeFailedEvent) => {
+        const failure = toPlayaFailedSubscription(event);
+
+        failures = [...failures.filter(({ trackName }) => trackName !== failure.trackName), failure];
+        syncSubscriptions();
       };
 
       const syncSession = (event: SessionEvent) => {
@@ -134,8 +147,9 @@ export const playaStatsFeature = definePlayerFeature({
         player.on('audiochange', syncSelection),
         source.on('catalog_received', syncTracks),
         source.on('catalog_updated', syncTracks),
-        source.on('track_subscribed', syncSubscription),
-        source.on('track_subscribe_failed', syncSubscription),
+        source.on('track_subscribed', syncSubscriptions),
+        source.on('track_unsubscribed', syncSubscriptions),
+        source.on('track_subscribe_failed', syncFailure),
         source.on('session_connecting', syncSession),
         source.on('session_established', syncSession),
         source.on('session_closed', syncSession),
@@ -151,6 +165,7 @@ export const playaStatsFeature = definePlayerFeature({
         const latest = toPlayaStatsSample(source.stats, player.activeMediaType);
 
         history = appendSample(history, latest);
+        syncSubscriptions();
         set({ playaInfo: toPlayaInfo(player), playaStats: { latest, history } });
       };
 
