@@ -85,8 +85,6 @@ const SAMPLE: PlayaStatsSample = {
   sessionAgeMs: 10_000,
   stallCount: 1,
   totalStallDurationMs: 350,
-  videoBufferDepth: 1.5,
-  audioBufferDepth: 1.2,
   captureTimestampAgeMs: 900,
   avSkewMs: 12,
   avSkewEwmaMs: 10,
@@ -201,7 +199,7 @@ describe('toPlayaStatsSample', () => {
   it('keeps the frame counts on LOC', () => {
     const sample = toPlayaStatsSample({ ...STATS, videoPlaybackQuality: null }, 'canvas');
 
-    expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298, framesDropped: 0 });
+    expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 });
   });
 
   it('takes the frame totals of the <video> on CMAF, under their own names', () => {

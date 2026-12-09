@@ -65,8 +65,6 @@ export interface PlayaStatsSample {
   sessionAgeMs: number;
   stallCount: number;
   totalStallDurationMs: number;
-  videoBufferDepth: number;
-  audioBufferDepth: number;
   captureTimestampAgeMs?: number;
   avSkewMs?: number;
   avSkewEwmaMs?: number;
@@ -80,7 +78,6 @@ export interface PlayaStatsSample {
   droppedVideoFrames?: number;
   framesDecoded?: number;
   framesRendered?: number;
-  framesDropped?: number;
 }
 
 export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
@@ -153,8 +150,6 @@ export function toPlayaStatsSample(
     sessionAgeMs: stats.sessionAgeMs,
     stallCount: stats.stallCount,
     totalStallDurationMs: stats.totalStallDurationMs,
-    videoBufferDepth: stats.videoBufferDepth,
-    audioBufferDepth: stats.audioBufferDepth,
     ...(!isNil(captureTimestampAgeMs) && { captureTimestampAgeMs }),
     ...(!isNil(avSkewMs) && { avSkewMs }),
     ...(!isNil(avSkewEwmaMs) && { avSkewEwmaMs }),
@@ -169,10 +164,10 @@ export function toPlayaStatsSample(
       droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
     }),
     // On CMAF the `<video>` decodes, so Playa's own frame counts describe LOC only; CMAF has `videoPlaybackQuality`.
+    // Playa 0.7.0 reports buffer depths and `framesDropped` as fixed zeros; the stats report (#41) brings them back.
     ...(activeMediaType === 'canvas' && {
       framesDecoded: stats.framesDecoded,
       framesRendered: stats.framesRendered,
-      framesDropped: stats.framesDropped,
     }),
   };
 }

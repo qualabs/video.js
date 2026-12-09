@@ -66,7 +66,7 @@ class TestEmitter {
 class TestDiagnosticSource extends TestEmitter {
   readyState = 0;
   readyStateLabel = 'HAVE_NOTHING';
-  stats = { sessionAgeMs: 0, videoBufferDepth: 1.5, framesDecoded: 30, videoPlaybackQuality: null };
+  stats = { sessionAgeMs: 0, framesDecoded: 30, videoPlaybackQuality: null };
 }
 
 class TestPlaya extends TestEmitter {
@@ -277,7 +277,7 @@ describe('playaStatsFeature', () => {
 
     const { latest, history } = store.state.playaStats;
 
-    expect(latest).toMatchObject({ sessionAgeMs: 2_000, videoBufferDepth: 1.5, framesDecoded: 30 });
+    expect(latest).toMatchObject({ sessionAgeMs: 2_000, framesDecoded: 30 });
     expect(history.map(({ sessionAgeMs }) => sessionAgeMs)).toEqual([0, 2_000]);
     expect(store.state.playaInfo?.readyState).toBe(2);
   });
