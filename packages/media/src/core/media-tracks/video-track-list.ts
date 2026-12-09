@@ -2,6 +2,7 @@ import { isFunction } from '@videojs/utils/predicate';
 
 import { TrackEvent } from './change-event';
 import { getPrivate } from './utils';
+import type { VideoRenditionList } from './video-rendition-list';
 import type { VideoTrack } from './video-track';
 
 export function addVideoTrack(media: HTMLMediaElement, track: VideoTrack) {
@@ -66,6 +67,12 @@ export function selectedChanged(selected: VideoTrack) {
   queueMicrotask(() => {
     delete getPrivate(trackList).changeRequested;
     (trackList as VideoTrackList).dispatchEvent(new Event('change'));
+
+    // The current renditions belong to the selected track, so they changed too.
+    const renditionList = getPrivate(selected).media?.deref()?.videoRenditions as VideoRenditionList | undefined;
+    if (!renditionList || getPrivate(renditionList).changeRequested) return;
+
+    renditionList.dispatchEvent(new Event('change'));
   });
 }
 
