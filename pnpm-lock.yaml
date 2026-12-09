@@ -396,6 +396,9 @@ importers:
       '@heroicons/react':
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.0)
+      '@openmoq/player':
+        specifier: 0.7.0
+        version: 0.7.0
       '@videojs/cdn':
         specifier: workspace:*
         version: link:../../packages/cdn
