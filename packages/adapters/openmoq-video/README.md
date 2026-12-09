@@ -1,6 +1,6 @@
 # @videojs/openmoq-video
 
-[OpenMOQ Playa](https://github.com/openmoq/moq-playa) playback adapter for Video.js. It plays a Media over QUIC (MOQT)
+[OpenMOQ Playa](https://github.com/openmoq/moq-playa) playback adapter for Video.js. It plays a Media over QUIC (MOQ)
 broadcast from a relay: CMAF tracks through a `<video>` and LOC tracks onto a `<canvas>` beside it. It exposes the
 adapter, its props, and defaults; the HTML and React façades live in `@videojs/html` and `@videojs/react`.
 
@@ -21,6 +21,10 @@ document.querySelector('openmoq-video')!.source = {
 };
 ```
 
+```html
+<openmoq-video></openmoq-video>
+```
+
 ```tsx
 import { OpenMoqVideo } from '@videojs/react/media/openmoq-video';
 
@@ -35,6 +39,7 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 ## Requirements
 
 - The browser must support WebTransport.
+- LOC tracks need WebCodecs, and CMAF tracks need MSE or ManagedMediaSource.
 - A Content Security Policy must allow the relay origin in `connect-src`.
 
 ## Status
