@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 /**
- * The OpenMoQ surfaces against page CSS shaped like Tailwind v4's: layered utilities override the React canvas
+ * The OpenMOQ surfaces against page CSS shaped like Tailwind v4's: layered utilities override the React canvas
  * defaults, and nothing a page sets on a surface shows the one the adapter hides. No relay: each test toggles `hidden`
  * on the surfaces as the adapter does once a catalog is ready. The page is `openmoq-video-styles.html`.
  */
