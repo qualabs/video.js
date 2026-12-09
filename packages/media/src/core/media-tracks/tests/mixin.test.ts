@@ -90,4 +90,26 @@ describe('MediaTracksMixin', () => {
     expect(second.selected).toBe(true);
     expect(media.videoTracks.selectedIndex).toBe(1);
   });
+
+  it('dispatches change on videoRenditions when the selected video track changes', async () => {
+    const media = new TestMediaWithTracks();
+    const onChange = vi.fn();
+
+    const first = media.addVideoTrack('main');
+
+    first.selected = true;
+    first.addRendition('high.m3u8', 1920, 1080);
+
+    const second = media.addVideoTrack('alternative');
+
+    second.addRendition('alt.m3u8', 1280, 720);
+    await Promise.resolve();
+
+    media.videoRenditions.addEventListener('change', onChange);
+    second.selected = true;
+    await Promise.resolve();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect([...media.videoRenditions].map((rendition) => rendition.width)).toEqual([1280]);
+  });
 });

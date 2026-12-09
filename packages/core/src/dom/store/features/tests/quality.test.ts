@@ -1,4 +1,5 @@
 import type { VideoRenditionLike } from '@videojs/media';
+import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { createStore } from '@videojs/store';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -52,6 +53,15 @@ class TestMedia extends EventTarget {
 
   async play() {}
 }
+
+const TestMediaWithTracks = MediaTracksMixin(
+  class extends EventTarget {
+    videoWidth = 0;
+    videoHeight = 0;
+
+    async play() {}
+  }
+);
 
 function createRendition(overrides: Partial<VideoRenditionLike>): VideoRenditionLike {
   return {
@@ -224,5 +234,31 @@ describe('qualityFeature', () => {
       bitrate: 1_500_000,
       selected: false,
     });
+  });
+
+  it('resyncs when the selected video track changes', async () => {
+    const media = new TestMediaWithTracks();
+    const main = media.addVideoTrack('main');
+
+    main.selected = true;
+    main.addRendition('main-1080.m3u8', 1920, 1080);
+    main.addRendition('main-720.m3u8', 1280, 720);
+
+    const alternative = media.addVideoTrack('alternative');
+
+    alternative.addRendition('alternative-480.m3u8', 854, 480);
+    alternative.addRendition('alternative-360.m3u8', 640, 360);
+    await Promise.resolve();
+
+    const store = createStore<PlayerTarget>()(qualityFeature);
+
+    store.attach({ media: media as unknown as PlayerTarget['media'], container: null });
+
+    expect(store.state.videoRenditionList.map((rendition) => rendition.height)).toEqual([1080, 720]);
+
+    alternative.selected = true;
+    await Promise.resolve();
+
+    expect(store.state.videoRenditionList.map((rendition) => rendition.height)).toEqual([480, 360]);
   });
 });
