@@ -3,19 +3,24 @@ import type { Media } from '@videojs/media';
 import { listen } from '@videojs/utils/events';
 
 import {
+  appendSample,
   type CatalogEvent,
   type PlayaCatalogTrack,
   type PlayaInfo,
   type PlayaPlayer,
   type PlayaSession,
+  type PlayaStatsSample,
   type PlayaSubscription,
   type SessionEvent,
   type SubscriptionEvent,
   toPlayaCatalogTracks,
   toPlayaInfo,
   toPlayaSession,
+  toPlayaStatsSample,
   toPlayaSubscription,
 } from './playa-summary';
+
+const PLAYA_STATS_INTERVAL = 1_000;
 
 export interface PlayaCatalog {
   tracks: PlayaCatalogTrack[];
@@ -28,8 +33,8 @@ export interface PlayaCatalog {
 }
 
 export interface PlayaStats {
-  latest: null;
-  history: [];
+  latest: PlayaStatsSample | null;
+  history: PlayaStatsSample[];
 }
 
 export interface PlayaStatsState {
@@ -87,6 +92,7 @@ export const playaStatsFeature = definePlayerFeature({
         ...readSelection(player),
       };
       let session = createPlayaStatsState().playaSession;
+      let history: PlayaStatsSample[] = [];
 
       const syncInfo = () => set({ playaInfo: toPlayaInfo(player) });
 
@@ -129,9 +135,30 @@ export const playaStatsFeature = definePlayerFeature({
         source.on('session_closed', syncSession),
       ];
 
-      engineSignal.addEventListener('abort', () => unsubscribes.forEach((unsubscribe) => unsubscribe()), {
-        once: true,
-      });
+      // `readyState` has no event, so info is refreshed with each sample. A failed load leaves no engine without an
+      // event, so sampling stops there and the last data stays until the next source.
+      const sample = () => {
+        if (media.engine !== player) {
+          clearInterval(interval);
+          return;
+        }
+
+        const latest = toPlayaStatsSample(source.stats, player.activeMediaType);
+
+        history = appendSample(history, latest);
+        set({ playaInfo: toPlayaInfo(player), playaStats: { latest, history } });
+      };
+
+      const interval = setInterval(sample, PLAYA_STATS_INTERVAL);
+
+      engineSignal.addEventListener(
+        'abort',
+        () => {
+          clearInterval(interval);
+          unsubscribes.forEach((unsubscribe) => unsubscribe());
+        },
+        { once: true }
+      );
 
       syncInfo();
       set({ playaCatalog: catalog });

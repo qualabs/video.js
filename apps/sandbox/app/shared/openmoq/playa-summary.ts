@@ -1,6 +1,8 @@
-import type { PlayerEventMap, SupportReport } from '@openmoq/player';
+import type { PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
 import type { OpenMoqAdapter } from '@videojs/openmoq-video';
-import { isUndefined } from '@videojs/utils/predicate';
+import { isNil, isUndefined } from '@videojs/utils/predicate';
+
+export const PLAYA_STATS_HISTORY = 300;
 
 export type PlayaPlayer = NonNullable<OpenMoqAdapter['engine']>;
 
@@ -57,6 +59,28 @@ export interface PlayaSession {
   draft: number | null;
   state: 'connecting' | 'established' | 'closed' | null;
   close: PlayaSessionClose | null;
+}
+
+export interface PlayaStatsSample {
+  sessionAgeMs: number;
+  stallCount: number;
+  totalStallDurationMs: number;
+  videoBufferDepth: number;
+  audioBufferDepth: number;
+  captureTimestampAgeMs?: number;
+  avSkewMs?: number;
+  avSkewEwmaMs?: number;
+  gapCount: number;
+  gapsReceived: number;
+  gapJumpCount: number;
+  recoveryActionCount: number;
+  objectsReceived: number;
+  bytesReceived: number;
+  totalVideoFrames?: number;
+  droppedVideoFrames?: number;
+  framesDecoded?: number;
+  framesRendered?: number;
+  framesDropped?: number;
 }
 
 export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
@@ -117,4 +141,42 @@ export function toPlayaSession(session: PlayaSession, event: SessionEvent): Play
         },
       };
   }
+}
+
+export function toPlayaStatsSample(
+  stats: PlayerStats,
+  activeMediaType: PlayaPlayer['activeMediaType']
+): PlayaStatsSample {
+  const { captureTimestampAgeMs, avSkewMs, avSkewEwmaMs, videoPlaybackQuality } = stats;
+
+  return {
+    sessionAgeMs: stats.sessionAgeMs,
+    stallCount: stats.stallCount,
+    totalStallDurationMs: stats.totalStallDurationMs,
+    videoBufferDepth: stats.videoBufferDepth,
+    audioBufferDepth: stats.audioBufferDepth,
+    ...(!isNil(captureTimestampAgeMs) && { captureTimestampAgeMs }),
+    ...(!isNil(avSkewMs) && { avSkewMs }),
+    ...(!isNil(avSkewEwmaMs) && { avSkewEwmaMs }),
+    gapCount: stats.gapCount,
+    gapsReceived: stats.gapsReceived,
+    gapJumpCount: stats.gapJumpCount,
+    recoveryActionCount: stats.recoveryActionCount,
+    objectsReceived: stats.objectsReceived,
+    bytesReceived: stats.bytesReceived,
+    ...(!isNil(videoPlaybackQuality) && {
+      totalVideoFrames: videoPlaybackQuality.totalVideoFrames,
+      droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
+    }),
+    // On CMAF the `<video>` decodes, so Playa's own frame counts describe LOC only; CMAF has `videoPlaybackQuality`.
+    ...(activeMediaType === 'canvas' && {
+      framesDecoded: stats.framesDecoded,
+      framesRendered: stats.framesRendered,
+      framesDropped: stats.framesDropped,
+    }),
+  };
+}
+
+export function appendSample(history: readonly PlayaStatsSample[], sample: PlayaStatsSample): PlayaStatsSample[] {
+  return [...history.slice(1 - PLAYA_STATS_HISTORY), sample];
 }

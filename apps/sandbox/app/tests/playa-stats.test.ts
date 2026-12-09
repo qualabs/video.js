@@ -2,7 +2,7 @@ import type { SupportReport } from '@openmoq/player';
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
 import { createSelector, createStore } from '@videojs/store';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { playaStatsFeature } from '../shared/openmoq/playa-stats';
 
@@ -66,6 +66,7 @@ class TestEmitter {
 class TestDiagnosticSource extends TestEmitter {
   readyState = 0;
   readyStateLabel = 'HAVE_NOTHING';
+  stats = { sessionAgeMs: 0, videoBufferDepth: 1.5, framesDecoded: 30, videoPlaybackQuality: null };
 }
 
 class TestPlaya extends TestEmitter {
@@ -125,6 +126,14 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
 }
 
 describe('playaStatsFeature', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it.each(['video', 'canvas'] as const)('fills info, catalog and session when playing on %s', (activeMediaType) => {
     const engine = new TestPlaya();
     const { media, store } = setup();
@@ -255,11 +264,61 @@ describe('playaStatsFeature', () => {
     expect(store.state.playaInfo?.state).toBe('loading');
   });
 
-  it('leaves no listener after detach', () => {
+  it('samples the engine stats every second', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+    const source = engine.diagnosticSource;
+
+    engine.activeMediaType = 'canvas';
+    source.readyState = 2;
+    vi.advanceTimersByTime(1_000);
+    source.stats = { ...source.stats, sessionAgeMs: 2_000 };
+    vi.advanceTimersByTime(1_000);
+
+    const { latest, history } = store.state.playaStats;
+
+    expect(latest).toMatchObject({ sessionAgeMs: 2_000, videoBufferDepth: 1.5, framesDecoded: 30 });
+    expect(history.map(({ sessionAgeMs }) => sessionAgeMs)).toEqual([0, 2_000]);
+    expect(store.state.playaInfo?.readyState).toBe(2);
+  });
+
+  it('keeps the last data and stops sampling after a failed load', () => {
+    const engine = new TestPlaya();
+    const { media, store } = setup(engine);
+
+    vi.advanceTimersByTime(1_000);
+
+    const slices = selectPlayaStats(store.state);
+
+    media.engine = null;
+    vi.advanceTimersByTime(2_000);
+
+    expect(selectPlayaStats(store.state)).toEqual(slices);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts a new history with the next source', () => {
+    const { media, store } = setup(new TestPlaya());
+
+    vi.advanceTimersByTime(2_000);
+    media.replace(new TestPlaya());
+
+    expect(store.state.playaStats).toEqual({ latest: null, history: [] });
+
+    vi.advanceTimersByTime(1_000);
+
+    expect(store.state.playaStats.history).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('leaves no timer or listener after detach', () => {
     const engine = new TestPlaya();
     const { media, store, detach } = setup(engine);
 
     detach();
+
+    expect(vi.getTimerCount()).toBe(0);
+
     media.replace(new TestPlaya());
     engine.diagnosticSource.emit('session_connecting', { type: 'session_connecting', url: URL });
 
@@ -274,6 +333,7 @@ describe('playaStatsFeature', () => {
 
     play(engine, 'canvas');
     engine.diagnosticSource.emit('session_closed', { type: 'session_closed', error: 0, reason: 'bye' });
+    vi.advanceTimersByTime(1_000);
 
     const slices = selectPlayaStats(store.state);
 
