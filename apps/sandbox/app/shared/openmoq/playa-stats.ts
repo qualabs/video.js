@@ -1,5 +1,7 @@
 import { definePlayerFeature } from '@videojs/core';
 import type { Media } from '@videojs/media';
+import { getMediaEngineName } from '@videojs/media/dom';
+import { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { listen } from '@videojs/utils/events';
 
 import {
@@ -51,7 +53,7 @@ interface PlayaMedia {
 }
 
 function hasPlayaEngine(media: Media): media is Media & PlayaMedia {
-  return 'engine' in media;
+  return getMediaEngineName(media) === OpenMoqAdapter.engineName;
 }
 
 function createPlayaStatsState(): PlayaStatsState {

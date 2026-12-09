@@ -1,6 +1,7 @@
 import type { SupportReport } from '@openmoq/player';
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
+import { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { createSelector, createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -106,6 +107,8 @@ class TestPlaya extends TestEmitter {
 }
 
 class TestMedia extends EventTarget {
+  static readonly engineName = OpenMoqAdapter.engineName;
+
   engine: TestPlaya | null = null;
 
   /** Mirrors the adapter's source change: `emptied` with no engine, then `loadstart` with the new one. */
@@ -118,8 +121,11 @@ class TestMedia extends EventTarget {
   }
 }
 
-function setup(engine: TestPlaya | null = null) {
-  const media = new TestMedia();
+class HlsMedia extends TestMedia {
+  static override readonly engineName = 'hlsjs';
+}
+
+function setup(engine: TestPlaya | null = null, media = new TestMedia()) {
   const store = createStore<PlayerTarget>()(playaStatsFeature);
 
   media.engine = engine;
@@ -151,10 +157,13 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
 describe('playaStatsFeature', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    // The sandbox tests run in Node, and `getMediaEngineName` first checks for a native media element.
+    vi.stubGlobal('HTMLMediaElement', class {});
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it.each(['video', 'canvas'] as const)('fills info, catalog and session when playing on %s', (activeMediaType) => {
@@ -194,6 +203,17 @@ describe('playaStatsFeature', () => {
     const store = createStore<PlayerTarget>()(qualityFeature);
 
     expect(selectPlayaStats(store.state)).toBeUndefined();
+  });
+
+  it('does nothing on a media of another engine', () => {
+    const engine = new TestPlaya();
+    const { media, store } = setup(engine, new HlsMedia());
+
+    media.replace(new TestPlaya());
+
+    expect(store.state.playaInfo).toBeNull();
+    expect(engine.listenerCount + engine.diagnosticSource.listenerCount).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('stays empty until an engine exists', () => {
