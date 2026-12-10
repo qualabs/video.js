@@ -5,6 +5,7 @@ import { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { toPlayaCatalogView } from '../shared/openmoq/playa-catalog-view';
 import { playaStatsFeature, selectPlayaStats } from '../shared/openmoq/playa-stats';
 
 const SUPPORT: SupportReport = {
@@ -254,6 +255,22 @@ describe('playaStatsFeature', () => {
     engine.emit('audiochange', { track: AUDIO_TRACK });
 
     expect(store.state.playaCatalog).toMatchObject({ currentLevel: 1, autoQuality: false, currentAudioTrack: 1 });
+  });
+
+  it('updates the panel rows on catalog_updated', () => {
+    const engine = new TestPlaya();
+    const { media, store } = setup();
+
+    media.replace(engine);
+    play(engine, 'video');
+    engine.diagnosticSource.emit('catalog_updated', {
+      type: 'catalog_updated',
+      catalog: { version: 2, tracks: [{ ...VIDEO_TRACK, name: 'video-720', packaging: 'cmaf', altGroup: 1 }] },
+    });
+
+    expect(toPlayaCatalogView(store.state.playaCatalog).tracks.rows).toEqual([
+      { id: 'video-720', cells: ['video-720', 'cmaf', 'video', '—', '1'] },
+    ]);
   });
 
   it('lists a refused subscription until its track is active', () => {
