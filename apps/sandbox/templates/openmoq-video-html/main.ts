@@ -73,4 +73,38 @@ document.querySelector('#disconnect')!.addEventListener('click', () => {
   status.textContent = 'Not connected.';
 });
 
+// PoC: render-group selection. A plain select drives `videoTracks`; the readout shows what the media lists.
+const trackSelect = document.querySelector<HTMLSelectElement>('#video-track')!;
+const readout = document.querySelector<HTMLElement>('#tracks')!;
+
+function renderTracks(): void {
+  const tracks = [...media.videoTracks];
+  const renditions = [...media.videoRenditions].map(
+    (rendition) =>
+      `${rendition.height}p@${Math.round((rendition.bitrate ?? 0) / 1000)}k${rendition.selected ? ' (pinned)' : ''}${rendition.active ? ' *' : ''}`
+  );
+
+  trackSelect.replaceChildren(
+    ...tracks.map((track) => new Option(track.label, track.id, track.selected, track.selected))
+  );
+  trackSelect.disabled = tracks.length < 2;
+  readout.textContent = [
+    `videoTracks: ${tracks.map((track) => `${track.selected ? '>' : ' '} ${track.label} [${track.kind}]`).join(' | ')}`,
+    `videoRenditions: ${renditions.join(', ') || '(none)'}`,
+    `audioTracks: ${[...media.audioTracks].map((track) => `${track.enabled ? '>' : ' '} ${track.label}`).join(' | ')}`,
+  ].join('\n');
+}
+
+trackSelect.addEventListener('change', () => {
+  const track = media.videoTracks.getTrackById(trackSelect.value);
+
+  if (track) track.selected = true;
+});
+
+for (const list of [media.videoTracks, media.videoRenditions, media.audioTracks]) {
+  for (const type of ['addtrack', 'removetrack', 'addrendition', 'removerendition', 'change', 'activechange']) {
+    list.addEventListener(type, renderTracks);
+  }
+}
+
 if (params.has('ns')) connect();
