@@ -28,9 +28,10 @@ export const playaEventsFeature = definePlayerFeature({
 
     const observe = (player: PlayaPlayer, engineSignal: AbortSignal) => {
       const source = player.diagnosticSource;
-      // `stats` builds a full snapshot, so a late bind reads the engine's load start from it once.
-      const { sessionAgeMs } = source.stats;
-      let loadStart = sessionAgeMs > 0 ? Date.now() - sessionAgeMs : null;
+      // `stats` builds a full snapshot, so a late bind reads the engine's load start from it once. `sessionAgeMs` is
+      // also 0 in the load start's first millisecond; `ttffBreakdown` is set exactly from the load start on.
+      const { sessionAgeMs, ttffBreakdown } = source.stats;
+      let loadStart = ttffBreakdown === null ? null : Date.now() - sessionAgeMs;
       let events: PlayaEvent[] = [];
       let id = 0;
       let catchingUp = false;

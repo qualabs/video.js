@@ -5,7 +5,7 @@ import { isBoolean, isNumber, isString } from '@videojs/utils/predicate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { playaEventsFeature, selectPlayaEvents } from '../shared/openmoq/playa-events';
-import { HlsMedia, LEVEL, TestMedia, TestPlaya, URL } from './playa-fakes';
+import { HlsMedia, LEVEL, TestMedia, TestPlaya, TTFF_BREAKDOWN, URL } from './playa-fakes';
 
 function setup(engine: TestPlaya | null = null, media = new TestMedia()) {
   const store = createStore<PlayerTarget>()(playaEventsFeature);
@@ -134,7 +134,11 @@ describe('playaEventsFeature', () => {
     const engine = new TestPlaya();
 
     vi.setSystemTime(10_000);
-    engine.diagnosticSource.stats = { ...engine.diagnosticSource.stats, sessionAgeMs: 4_000 };
+    engine.diagnosticSource.stats = {
+      ...engine.diagnosticSource.stats,
+      sessionAgeMs: 4_000,
+      ttffBreakdown: TTFF_BREAKDOWN,
+    };
 
     const { store } = setup(engine);
 
@@ -142,6 +146,24 @@ describe('playaEventsFeature', () => {
     stall(engine);
 
     expect(store.state.playaEvents[0]?.time).toBe(4_500);
+  });
+
+  it('times a bind in the load start millisecond from the load start, through a reconnect', () => {
+    const engine = new TestPlaya();
+
+    vi.setSystemTime(10_000);
+    engine.diagnosticSource.stats = { ...engine.diagnosticSource.stats, ttffBreakdown: TTFF_BREAKDOWN };
+
+    const { store } = setup(engine);
+
+    vi.setSystemTime(10_500);
+    stall(engine);
+    vi.setSystemTime(12_000);
+    connect(engine);
+    vi.setSystemTime(12_500);
+    stall(engine);
+
+    expect(store.state.playaEvents.map(({ time }) => time)).toEqual([500, 2_000, 2_500]);
   });
 
   it('empties on a source change and starts the next log over', () => {

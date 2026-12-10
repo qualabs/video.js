@@ -1,4 +1,4 @@
-import type { SupportReport } from '@openmoq/player';
+import type { PlayerStats, SupportReport, TTFFBreakdown } from '@openmoq/player';
 import { OpenMoqAdapter } from '@videojs/openmoq-video';
 
 export const SUPPORT: SupportReport = {
@@ -27,6 +27,15 @@ export const LEVEL = {
 };
 export const AUDIO_TRACK = { index: 0, trackName: 'audio', label: 'English', language: 'en', codec: 'opus' };
 export const VIDEO_TRACK = { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' };
+export const TTFF_BREAKDOWN: TTFFBreakdown = {
+  loadCalledMs: 0,
+  transportConnectedMs: null,
+  setupCompleteMs: null,
+  catalogReceivedMs: null,
+  firstObjectReceivedMs: null,
+  decoderConfiguredMs: null,
+  firstFrameRenderedMs: null,
+};
 
 type Handler = (data: never) => void;
 
@@ -73,7 +82,12 @@ export function activeSubscription(name: string, mediaType: 'video' | 'audio', r
 class TestDiagnosticSource extends TestEmitter {
   readyState = 0;
   readyStateLabel = 'HAVE_NOTHING';
-  stats = { sessionAgeMs: 0, framesDecoded: 30, videoPlaybackQuality: null };
+  stats: Pick<PlayerStats, 'sessionAgeMs' | 'ttffBreakdown' | 'framesDecoded' | 'videoPlaybackQuality'> = {
+    sessionAgeMs: 0,
+    ttffBreakdown: null,
+    framesDecoded: 30,
+    videoPlaybackQuality: null,
+  };
   connections: { connection: TestConnection }[] = [];
   subscriptions: ReturnType<typeof activeSubscription>[] = [];
 
