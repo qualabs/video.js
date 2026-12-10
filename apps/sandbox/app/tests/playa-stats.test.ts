@@ -2,10 +2,10 @@ import type { SupportReport } from '@openmoq/player';
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
 import { OpenMoqAdapter } from '@videojs/openmoq-video';
-import { createSelector, createStore } from '@videojs/store';
+import { createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { playaStatsFeature } from '../shared/openmoq/playa-stats';
+import { playaStatsFeature, selectPlayaStats } from '../shared/openmoq/playa-stats';
 
 const SUPPORT: SupportReport = {
   supported: true,
@@ -34,8 +34,6 @@ const LEVEL = {
 const AUDIO_TRACK = { index: 0, trackName: 'audio', label: 'English', language: 'en', codec: 'opus' };
 const VIDEO_TRACK = { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' };
 const CATALOG_TRACKS = [VIDEO_TRACK, { name: 'audio', packaging: 'loc', role: 'audio', isLive: true }];
-
-const selectPlayaStats = createSelector(playaStatsFeature);
 
 type Handler = (data: never) => void;
 

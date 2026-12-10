@@ -127,12 +127,20 @@ describe('toPlayaInfo', () => {
 describe('toPlayaCatalogTracks', () => {
   it('keeps the summary fields and omits absent ones', () => {
     const tracks = toPlayaCatalogTracks([
-      { name: 'video', packaging: 'loc', role: 'video', renderGroup: 1, isLive: true, codec: 'avc1.640028' },
+      {
+        name: 'video',
+        packaging: 'loc',
+        role: 'video',
+        renderGroup: 1,
+        altGroup: 0,
+        isLive: true,
+        codec: 'avc1.640028',
+      },
       { name: 'audio', packaging: 'cmaf', isLive: false },
     ]);
 
     expect(tracks).toEqual([
-      { name: 'video', packaging: 'loc', role: 'video', renderGroup: 1, isLive: true },
+      { name: 'video', packaging: 'loc', role: 'video', renderGroup: 1, altGroup: 0, isLive: true },
       { name: 'audio', packaging: 'cmaf', isLive: false },
     ]);
   });

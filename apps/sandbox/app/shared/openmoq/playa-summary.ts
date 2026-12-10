@@ -36,6 +36,7 @@ export interface PlayaCatalogTrack {
   packaging: CatalogTrack['packaging'];
   role?: NonNullable<CatalogTrack['role']>;
   renderGroup?: number;
+  altGroup?: number;
   isLive: boolean;
 }
 
@@ -95,11 +96,12 @@ export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
 }
 
 export function toPlayaCatalogTracks(tracks: readonly CatalogTrack[]): PlayaCatalogTrack[] {
-  return tracks.map(({ name, packaging, role, renderGroup, isLive }) => ({
+  return tracks.map(({ name, packaging, role, renderGroup, altGroup, isLive }) => ({
     name,
     packaging,
     ...(!isUndefined(role) && { role }),
     ...(!isUndefined(renderGroup) && { renderGroup }),
+    ...(!isUndefined(altGroup) && { altGroup }),
     isLive,
   }));
 }

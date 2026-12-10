@@ -2,6 +2,7 @@ import { definePlayerFeature } from '@videojs/core';
 import type { Media } from '@videojs/media';
 import { getMediaEngineName } from '@videojs/media/dom';
 import { OpenMoqAdapter } from '@videojs/openmoq-video';
+import { createSelector } from '@videojs/store';
 import { listen } from '@videojs/utils/events';
 
 import {
@@ -214,3 +215,5 @@ export const playaStatsFeature = definePlayerFeature({
     signal.addEventListener('abort', () => cleanup?.abort(), { once: true });
   },
 });
+
+export const selectPlayaStats = createSelector(playaStatsFeature);
