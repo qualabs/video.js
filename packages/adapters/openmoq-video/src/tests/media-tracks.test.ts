@@ -1,4 +1,4 @@
-import type { AudioTrack, Level, Player, PlayerEventMap } from '@openmoq/playa';
+import type { AudioTrack, Level, Player, PlayerEventMap, Program, View } from '@openmoq/playa';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
@@ -53,9 +53,23 @@ class FakePlayer {
   currentLevel = -1;
   audioTracks: AudioTrack[] = [];
   currentAudioTrack = -1;
+  programs: Program[] = [];
+  currentProgram: string | null = null;
+  currentView: string | null = null;
+  mediaTimelineReference = {
+    token: {},
+    track: { name: 'audio-en', namespaceFields: ['live'] },
+    domain: 'media-time',
+    observedSourceTimeUs: 0n,
+  };
   setQuality = vi.fn(async (_level: number | 'auto') => {});
   // Playa emits `audiochange` before the switch resolves.
   selectAudioTrack = vi.fn(async (id: string) => this.adoptAudio(id));
+  // Playa adopts the program's first view, emitting programchange then viewchange, before it resolves.
+  selectProgram = vi.fn(async (id: string) =>
+    this.adoptView(this.programs.find((program) => program.id === id)!.views[0]!.id)
+  );
+  selectView = vi.fn(async (id: string) => this.adoptView(id));
   #listeners = new Map<string, Set<(data: any) => void>>();
 
   on<K extends keyof PlayerEventMap>(event: K, handler: (data: PlayerEventMap[K]) => void): () => void {
@@ -80,6 +94,21 @@ class FakePlayer {
   switchTo(level: Level): void {
     this.currentLevel = level.index;
     this.emit('qualitychange', { level, auto: false });
+  }
+
+  /** Playa scopes levels to the adopted view before programchange and viewchange */
+  adoptView(id: string): void {
+    const program = this.programs.find((candidate) => candidate.views.some((view) => view.id === id))!;
+    const view = program.views.find((candidate) => candidate.id === id)!;
+    const programChanged = program.id !== this.currentProgram;
+
+    this.levels = [...view.levels];
+    this.currentProgram = program.id;
+    this.currentView = id;
+
+    if (programChanged) this.emit('programchange', { program });
+
+    this.emit('viewchange', { view });
   }
 
   /** Playa sets audioTracks and currentAudioTrack before audiochange */
@@ -949,6 +978,106 @@ describe('OpenMoqMediaTracksMixin', () => {
         expect(enabledAudioTracks(media)).toEqual([trackId('audio-es')]);
         expect(next.selectAudioTrack.mock.calls).toEqual([[trackId('audio-es')]]);
       });
+    });
+  });
+
+  describe('videoTracks', () => {
+    function createView(id: string, label: string, levels: Level[], altGroup?: number): View {
+      return { id, label, levels, ...(altGroup === undefined ? {} : { altGroup }) };
+    }
+
+    const BOOTH = createView('booth', 'Commentator Booth', [LEVELS[1]!], 10);
+    const MAIN = createView('main', 'Main Camera', [LEVELS[0]!, LEVELS[1]!], 20);
+    const TACTICAL = createView(
+      'tactical',
+      'View 21',
+      [createLevel(0, 'tactical-360', { label: '360p', height: 360 })],
+      21
+    );
+    const PROGRAMS: Program[] = [
+      { id: 'rg1', label: 'Program 1', renderGroup: 1, views: [BOOTH], audioTracks: [] },
+      { id: 'rg2', label: 'Program 2', renderGroup: 2, views: [MAIN, TACTICAL], audioTracks: [] },
+    ];
+
+    function setup() {
+      const media = new OpenMoqMediaTracks();
+      const player = load(media);
+
+      player.programs = PROGRAMS;
+      player.adoptView('booth');
+
+      return { media, player };
+    }
+
+    it('lists one track per view of every program, labelled from the catalog or the levels', () => {
+      const { media } = setup();
+
+      expect([...media.videoTracks].map(({ id, kind, label, selected }) => ({ id, kind, label, selected }))).toEqual([
+        { id: 'booth', kind: 'main', label: 'Commentator Booth', selected: true },
+        { id: 'main', kind: 'alternative', label: 'Main Camera', selected: false },
+        { id: 'tactical', kind: 'alternative', label: '360p', selected: false },
+      ]);
+      expect([...media.videoRenditions].map(({ id }) => id)).toEqual([trackId('video-720')]);
+    });
+
+    it('numbers unlabelled views whose levels read the same, and names the program of a repeated catalog label', () => {
+      const media = new OpenMoqMediaTracks();
+      const player = load(media);
+
+      player.programs = [
+        {
+          ...PROGRAMS[0]!,
+          views: [createView('a', 'View 10', [LEVELS[1]!], 10), createView('b', 'Main Camera', [LEVELS[0]!], 11)],
+        },
+        {
+          ...PROGRAMS[1]!,
+          views: [createView('c', 'View 20', [LEVELS[1]!], 20), createView('d', 'Main Camera', [LEVELS[0]!], 21)],
+        },
+      ];
+      player.adoptView('a');
+
+      expect([...media.videoTracks].map(({ label }) => label)).toEqual([
+        'Video 1',
+        'Main Camera (Program 1)',
+        'Video 3',
+        'Main Camera (Program 2)',
+      ]);
+    });
+
+    it('selects a view of another program with selectProgram, then selectView, and lists its renditions', async () => {
+      const { media, player } = setup();
+
+      media.videoTracks.getTrackById('tactical')!.selected = true;
+      await settle();
+
+      expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+      expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+      expect(media.videoTracks.getTrackById('tactical')!.selected).toBe(true);
+      expect([...media.videoRenditions].map(({ id }) => id)).toEqual([trackId('tactical-360')]);
+    });
+
+    it('selects a view of the same program with selectView only', async () => {
+      const { media, player } = setup();
+
+      player.adoptView('main');
+      media.videoTracks.getTrackById('tactical')!.selected = true;
+      await settle();
+
+      expect(player.selectProgram).not.toHaveBeenCalled();
+      expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+    });
+
+    it('re-selects the playing view when Playa rejects the switch', async () => {
+      const { media, player } = setup();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      onTestFinished(() => warn.mockRestore());
+      player.selectProgram.mockRejectedValueOnce(new Error('nope'));
+      media.videoTracks.getTrackById('main')!.selected = true;
+      await settle();
+
+      expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
+      expect([...media.videoRenditions].map(({ id }) => id)).toEqual([trackId('video-720')]);
     });
   });
 });
