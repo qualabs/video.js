@@ -1,0 +1,78 @@
+import { PlayerController, type PropertyValues, playerContext, UIElement } from '@videojs/html';
+import { escapeHtml } from '@videojs/utils/string';
+
+import { type PlayaDebugTable, toPlayaCatalogView } from '../openmoq/playa-catalog-view';
+import { selectPlayaStats } from '../openmoq/playa-stats';
+
+const html = String.raw;
+
+export class OpenMoqDebugOverlayElement extends UIElement {
+  static readonly tagName = 'openmoq-debug-overlay';
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.setAttribute('role', 'group');
+    this.setAttribute('aria-label', 'Debug');
+  }
+}
+
+export class OpenMoqCatalogPanelElement extends UIElement {
+  static readonly tagName = 'openmoq-catalog-panel';
+
+  readonly #playaStats = new PlayerController(this, playerContext, selectPlayaStats);
+
+  protected override update(changed: PropertyValues): void {
+    super.update(changed);
+
+    const playaStats = this.#playaStats.value;
+    if (!playaStats) return;
+
+    // Relay and catalog strings are untrusted, so every value is escaped.
+    const { current, tracks, subscriptions } = toPlayaCatalogView(playaStats.playaCatalog);
+
+    this.innerHTML = html`
+      <h2 class="font-semibold">Catalog and tracks</h2>
+      <dl class="grid grid-cols-[auto_1fr] gap-x-4">
+        ${current
+          .map(
+            ({ label, value }) =>
+              html`<dt class="text-zinc-500">${escapeHtml(label)}</dt>
+                <dd>${escapeHtml(value)}</dd>`
+          )
+          .join('')}
+      </dl>
+      ${renderTable('Catalog tracks', tracks)} ${renderTable('Subscriptions', subscriptions)}
+    `;
+  }
+}
+
+function renderTable(caption: string, { columns, rows }: PlayaDebugTable): string {
+  const body = rows.length
+    ? rows
+        .map(
+          ({ cells }) =>
+            html`<tr>
+              ${cells.map((cell) => html`<td class="pr-4">${escapeHtml(cell)}</td>`).join('')}
+            </tr>`
+        )
+        .join('')
+    : html`<tr>
+        <td class="text-zinc-500" colspan="${columns.length}">None</td>
+      </tr>`;
+
+  return html`
+    <table class="w-full text-left">
+      <caption class="text-left font-semibold">
+        ${caption}
+      </caption>
+      <thead>
+        <tr>
+          ${columns.map((column) => html`<th scope="col" class="pr-4 font-normal text-zinc-500">${column}</th>`).join('')}
+        </tr>
+      </thead>
+      <tbody class="font-mono">
+        ${body}
+      </tbody>
+    </table>
+  `;
+}

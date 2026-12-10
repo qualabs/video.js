@@ -6,17 +6,30 @@
 //   ns=<namespace>    Defaults to `demo`, the namespace node-relay serves.
 //   v=<draft>         MOQT draft version. Defaults to 18, which node-relay needs.
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
+//   debug             Shows the debug overlay below the player.
 import '@app/styles.css';
-import '@videojs/html/live-video/player';
-import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
-import '@videojs/html/media/openmoq-video';
+import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
+import { playaStatsFeature } from '@app/shared/openmoq/playa-stats';
+import { createPlayer } from '@videojs/html';
+import { liveVideoFeatures } from '@videojs/html/live-video';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
 const DRAFTS: readonly Draft[] = [14, 16, 18, 22];
+const html = String.raw;
 
 type Draft = NonNullable<OpenMoqSource['draftVersion']>;
+
+const { PlayerElement } = createPlayer({ features: [...liveVideoFeatures, playaStatsFeature] });
+
+customElements.define('openmoq-video-player', PlayerElement);
+customElements.define(OpenMoqDebugOverlayElement.tagName, OpenMoqDebugOverlayElement);
+customElements.define(OpenMoqCatalogPanelElement.tagName, OpenMoqCatalogPanelElement);
+
+// The player attaches to the skin's container and the media as they connect, so they are defined after it, in order.
+await import('@videojs/html/live-video/skin');
+await import('@videojs/html/media/openmoq-video');
 
 const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -35,6 +48,26 @@ function hexToBuffer(hex: string): ArrayBuffer {
 
 function findDraft(value: string): Draft | undefined {
   return DRAFTS.find((draft) => `${draft}` === value);
+}
+
+function showDebug(): void {
+  const toggle = document.querySelector<HTMLButtonElement>('#debug')!;
+
+  document.querySelector('openmoq-video-player')!.insertAdjacentHTML(
+    'beforeend',
+    html`
+      <openmoq-debug-overlay class="mt-4 flex flex-col gap-4 rounded border bg-white p-4 text-sm">
+        <openmoq-catalog-panel class="flex flex-col gap-4"></openmoq-catalog-panel>
+      </openmoq-debug-overlay>
+    `
+  );
+  const overlay = document.querySelector<OpenMoqDebugOverlayElement>(OpenMoqDebugOverlayElement.tagName)!;
+
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    overlay.hidden = !overlay.hidden;
+    toggle.ariaPressed = String(!overlay.hidden);
+  });
 }
 
 function connect(): void {
@@ -72,5 +105,7 @@ document.querySelector('#disconnect')!.addEventListener('click', () => {
   media.source = null;
   status.textContent = 'Not connected.';
 });
+
+if (params.has('debug')) showDebug();
 
 if (params.has('ns')) connect();
