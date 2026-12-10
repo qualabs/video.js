@@ -1,10 +1,7 @@
 import { definePlayerFeature } from '@videojs/core';
-import type { Media } from '@videojs/media';
-import { getMediaEngineName } from '@videojs/media/dom';
-import { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { createSelector } from '@videojs/store';
-import { listen } from '@videojs/utils/events';
 
+import { bindPlayaEngine, hasPlayaEngine } from './playa-engine';
 import {
   appendSample,
   type CatalogEvent,
@@ -49,14 +46,6 @@ export interface PlayaStatsState {
   playaStats: PlayaStats;
 }
 
-interface PlayaMedia {
-  readonly engine: PlayaPlayer | null;
-}
-
-function hasPlayaEngine(media: Media): media is Media & PlayaMedia {
-  return getMediaEngineName(media) === OpenMoqAdapter.engineName;
-}
-
 function createPlayaStatsState(): PlayaStatsState {
   return {
     playaInfo: null,
@@ -84,9 +73,6 @@ export const playaStatsFeature = definePlayerFeature({
   attach({ target, signal, set }) {
     const { media } = target;
     if (!hasPlayaEngine(media)) return;
-
-    let engine: PlayaPlayer | null = null;
-    let cleanup: AbortController | null = null;
 
     const observe = (player: PlayaPlayer, engineSignal: AbortSignal) => {
       const source = player.diagnosticSource;
@@ -197,25 +183,7 @@ export const playaStatsFeature = definePlayerFeature({
       update({ playaCatalog: catalog });
     };
 
-    // The adapter builds a new Playa player per source and reports it as `engine` from `loadstart`.
-    const bind = () => {
-      const next = media.engine;
-      if (next === engine) return;
-
-      cleanup?.abort();
-      cleanup = new AbortController();
-      engine = next;
-
-      set(createPlayaStatsState());
-
-      if (engine) observe(engine, cleanup.signal);
-    };
-
-    bind();
-
-    listen(media, 'loadstart', bind, { signal });
-    listen(media, 'emptied', bind, { signal });
-    signal.addEventListener('abort', () => cleanup?.abort(), { once: true });
+    bindPlayaEngine({ media, signal, reset: () => set(createPlayaStatsState()), observe });
   },
 });
 
