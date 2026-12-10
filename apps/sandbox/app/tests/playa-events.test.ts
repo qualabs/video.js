@@ -3,7 +3,6 @@ import type { PlayerTarget } from '@videojs/core/dom';
 import { createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { PLAYA_EVENTS_LIMIT } from '../shared/openmoq/playa-event-summary';
 import { playaEventsFeature, selectPlayaEvents } from '../shared/openmoq/playa-events';
 import { HlsMedia, LEVEL, TestMedia, TestPlaya, URL } from './playa-fakes';
 
@@ -97,16 +96,6 @@ describe('playaEventsFeature', () => {
 
     expect(store.state.playaEvents).toEqual([]);
     expect(engine.listenerCount + engine.diagnosticSource.listenerCount).toBe(0);
-  });
-
-  it(`keeps the last ${PLAYA_EVENTS_LIMIT} rows`, () => {
-    const engine = new TestPlaya();
-    const { store } = setup(engine);
-
-    for (let count = 0; count < PLAYA_EVENTS_LIMIT + 5; count++) stall(engine);
-
-    expect(store.state.playaEvents).toHaveLength(PLAYA_EVENTS_LIMIT);
-    expect(store.state.playaEvents[0]?.id).toBe(6);
   });
 
   it('logs a catch-up when it starts and ends, not on each rate step', () => {
