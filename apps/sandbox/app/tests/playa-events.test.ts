@@ -1,6 +1,7 @@
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
 import { createStore } from '@videojs/store';
+import { isBoolean, isNumber, isString } from '@videojs/utils/predicate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { playaEventsFeature, selectPlayaEvents } from '../shared/openmoq/playa-events';
@@ -198,7 +199,7 @@ describe('playaEventsFeature', () => {
     expect(store.state.playaEvents).toEqual([]);
   });
 
-  it('holds only data that structuredClone copies', () => {
+  it('holds only primitives, which structuredClone copies', () => {
     const engine = new TestPlaya();
     const { store } = setup(engine);
     const source = engine.diagnosticSource;
@@ -230,8 +231,10 @@ describe('playaEventsFeature', () => {
     });
 
     const rows = selectPlayaEvents(store.state)?.playaEvents;
+    const values = rows?.flatMap(({ details, ...row }) => [...Object.values(row), ...Object.values(details)]);
 
     expect(rows).toHaveLength(3);
+    expect(values?.filter((value) => !isString(value) && !isNumber(value) && !isBoolean(value))).toEqual([]);
     expect(structuredClone(rows)).toStrictEqual(rows);
   });
 });
