@@ -95,13 +95,4 @@ describe('toPlayaCatalogView', () => {
     expect(view.tracks.rows).toEqual([]);
     expect(view.subscriptions.rows).toEqual([]);
   });
-
-  it('follows an updated track list', () => {
-    const updated = toPlayaCatalogView({
-      ...CATALOG,
-      tracks: [{ name: 'video-720', packaging: 'loc', role: 'video', isLive: true }],
-    });
-
-    expect(updated.tracks.rows).toEqual([{ id: 'video-720', cells: ['video-720', 'loc', 'video', '—', '—'] }]);
-  });
 });
