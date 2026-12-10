@@ -127,13 +127,43 @@ describe('toPlayaInfo', () => {
 describe('toPlayaCatalogTracks', () => {
   it('keeps the summary fields and omits absent ones', () => {
     const tracks = toPlayaCatalogTracks([
-      { name: 'video', packaging: 'loc', role: 'video', renderGroup: 1, isLive: true, codec: 'avc1.640028' },
-      { name: 'audio', packaging: 'cmaf', isLive: false },
+      {
+        name: 'video',
+        packaging: 'loc',
+        role: 'video',
+        renderGroup: 1,
+        altGroup: 0,
+        isLive: true,
+        codec: 'avc1.640028',
+        bitrate: 4_500_000,
+        width: 1920,
+        height: 1080,
+        framerate: 60,
+        targetLatency: 1_000,
+        mimeType: 'video/mp4',
+        initData: 'AAAA',
+      },
+      { name: 'audio', packaging: 'cmaf', isLive: false, samplerate: 48_000, channelConfig: '2', lang: 'en' },
+      { name: 'data', packaging: 'loc', isLive: false },
     ]);
 
     expect(tracks).toEqual([
-      { name: 'video', packaging: 'loc', role: 'video', renderGroup: 1, isLive: true },
-      { name: 'audio', packaging: 'cmaf', isLive: false },
+      {
+        name: 'video',
+        packaging: 'loc',
+        role: 'video',
+        renderGroup: 1,
+        altGroup: 0,
+        isLive: true,
+        codec: 'avc1.640028',
+        bitrate: 4_500_000,
+        width: 1920,
+        height: 1080,
+        framerate: 60,
+        targetLatency: 1_000,
+      },
+      { name: 'audio', packaging: 'cmaf', isLive: false, samplerate: 48_000, channelConfig: '2', lang: 'en' },
+      { name: 'data', packaging: 'loc', isLive: false },
     ]);
   });
 });

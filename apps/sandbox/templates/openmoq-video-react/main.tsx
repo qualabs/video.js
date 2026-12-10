@@ -6,9 +6,13 @@
 //   ns=<namespace>    Defaults to `demo`, the namespace node-relay serves.
 //   v=<draft>         MOQT draft version. Defaults to 18, which node-relay needs.
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
+//   debug             Shows the debug overlay below the player.
 import '@app/styles.css';
 import '@videojs/react/live-video/skin.css';
-import { LiveVideoPlayer, LiveVideoSkin } from '@videojs/react/live-video';
+import { playaStatsFeature } from '@app/shared/openmoq/playa-stats';
+import { CatalogPanel, DebugOverlay } from '@app/shared/react/openmoq-debug';
+import { createPlayer } from '@videojs/react';
+import { LiveVideoSkin, liveVideoFeatures } from '@videojs/react/live-video';
 import { OpenMoqVideo, type OpenMoqSource } from '@videojs/react/media/openmoq-video';
 import { type FormEvent, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,7 +23,10 @@ type Fields = typeof DEFAULTS;
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
 const DRAFTS: readonly Draft[] = [14, 16, 18, 22];
 
+const { Player } = createPlayer({ features: [...liveVideoFeatures, playaStatsFeature] });
+
 const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
 const initial: Fields = {
   url: params.get('url') ?? DEFAULTS.url,
   ns: params.get('ns') ?? DEFAULTS.ns,
@@ -57,6 +64,7 @@ function App() {
   const [fields, setFields] = useState(initial);
   const [source, setSource] = useState<OpenMoqSource | null>(() => (params.has('ns') ? toSource(initial) : null));
   const [status, setStatus] = useState('Not connected.');
+  const [debugShown, setDebugShown] = useState(true);
   const report = (event: Event) => setStatus(event.type);
 
   const connect = (event: FormEvent) => {
@@ -107,11 +115,22 @@ function App() {
         <button type="button" id="disconnect" className="rounded border px-3 py-1" onClick={disconnect}>
           Disconnect
         </button>
+        {debug && (
+          <button
+            type="button"
+            id="debug"
+            className="rounded border px-3 py-1 aria-pressed:bg-zinc-200"
+            aria-pressed={debugShown}
+            onClick={() => setDebugShown(!debugShown)}
+          >
+            Debug
+          </button>
+        )}
       </form>
       <p id="status" className="font-mono text-xs">
         {status}
       </p>
-      <LiveVideoPlayer>
+      <Player>
         <LiveVideoSkin className="sandbox-video-frame w-full">
           <OpenMoqVideo
             source={source}
@@ -125,7 +144,12 @@ function App() {
             onError={report}
           />
         </LiveVideoSkin>
-      </LiveVideoPlayer>
+        {debug && (
+          <DebugOverlay hidden={!debugShown}>
+            <CatalogPanel />
+          </DebugOverlay>
+        )}
+      </Player>
     </main>
   );
 }

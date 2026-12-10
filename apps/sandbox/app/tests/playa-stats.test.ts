@@ -1,9 +1,10 @@
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
-import { createSelector, createStore } from '@videojs/store';
+import { createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { playaStatsFeature } from '../shared/openmoq/playa-stats';
+import { toPlayaCatalogView } from '../shared/openmoq/playa-catalog-view';
+import { playaStatsFeature, selectPlayaStats } from '../shared/openmoq/playa-stats';
 import {
   activeSubscription,
   AUDIO_TRACK,
@@ -18,8 +19,6 @@ import {
 } from './playa-fakes';
 
 const CATALOG_TRACKS = [VIDEO_TRACK, { name: 'audio', packaging: 'loc', role: 'audio', isLive: true }];
-
-const selectPlayaStats = createSelector(playaStatsFeature);
 
 function setup(engine: TestPlaya | null = null, media = new TestMedia()) {
   const store = createStore<PlayerTarget>()(playaStatsFeature);
@@ -39,6 +38,9 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
   source.connections = [{ connection: CONNECTION }];
   source.emit('session_established', { type: 'session_established', selectedVersion: 0n });
   source.emit('catalog_received', { type: 'catalog_received', catalog: { version: 1, tracks: CATALOG_TRACKS } });
+  engine.currentLevel = 0;
+  engine.currentAudioTrack = 0;
+  source.emit('selection_changed', { type: 'selection_changed' });
   source.subscriptions = [activeSubscription('video', 'video', 2n)];
   source.emit('track_subscribed', { type: 'track_subscribed', trackName: 'video', mediaType: 'video', requestId: 2n });
 
@@ -80,7 +82,7 @@ describe('playaStatsFeature', () => {
       },
       playaCatalog: {
         tracks: [
-          { name: 'video', packaging: 'loc', role: 'video', isLive: true },
+          { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' },
           { name: 'audio', packaging: 'loc', role: 'audio', isLive: true },
         ],
         subscriptions: [{ trackName: 'video', mediaType: 'video', requestId: '2', status: 'subscribed' }],
@@ -133,7 +135,7 @@ describe('playaStatsFeature', () => {
 
     expect(store.state.playaInfo?.activeMediaType).toBe('canvas');
     expect(store.state.playaCatalog?.tracks).toEqual([
-      { name: 'video', packaging: 'loc', role: 'video', isLive: true },
+      { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' },
     ]);
     expect(store.state.playaCatalog?.levels).toEqual([LEVEL]);
     expect(store.state.playaCatalog?.subscriptions).toEqual([
@@ -152,6 +154,49 @@ describe('playaStatsFeature', () => {
     engine.emit('audiochange', { track: AUDIO_TRACK });
 
     expect(store.state.playaCatalog).toMatchObject({ currentLevel: 1, autoQuality: false, currentAudioTrack: 1 });
+  });
+
+  it('follows a selection the facade adopts without an event', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+
+    expect(store.state.playaCatalog).toMatchObject({ currentLevel: -1, currentAudioTrack: -1 });
+
+    engine.currentLevel = 0;
+    engine.diagnosticSource.emit('selection_changed', { type: 'selection_changed' });
+
+    expect(store.state.playaCatalog).toMatchObject({ currentLevel: 0, currentAudioTrack: -1 });
+  });
+
+  it('rereads the selection on catalog_updated', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+    const level = { ...LEVEL, trackName: 'video-1080', label: '1080p', width: 1920, height: 1080 };
+
+    engine.levels = [level];
+    engine.currentLevel = 0;
+    engine.diagnosticSource.emit('catalog_updated', {
+      type: 'catalog_updated',
+      catalog: { version: 2, tracks: [{ ...VIDEO_TRACK, name: 'video-1080' }] },
+    });
+
+    expect(store.state.playaCatalog).toMatchObject({ levels: [level], currentLevel: 0 });
+  });
+
+  it('updates the panel rows on catalog_updated', () => {
+    const engine = new TestPlaya();
+    const { media, store } = setup();
+
+    media.replace(engine);
+    play(engine, 'video');
+    engine.diagnosticSource.emit('catalog_updated', {
+      type: 'catalog_updated',
+      catalog: { version: 2, tracks: [{ ...VIDEO_TRACK, name: 'video-720', packaging: 'cmaf', altGroup: 1 }] },
+    });
+
+    expect(toPlayaCatalogView(store.state.playaCatalog).tracks.rows).toEqual([
+      { id: 'video-720', cells: ['video-720', 'cmaf', 'video', '—', '1', 'avc1.640028', '—', '—', '—', '—', '—'] },
+    ]);
   });
 
   it('lists a refused subscription until its track is active', () => {

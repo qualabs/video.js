@@ -103,10 +103,10 @@ export class TestPlaya extends TestEmitter {
   state = 'loading';
   activeMediaType: 'video' | 'canvas' | null = null;
   levels = [LEVEL];
-  currentLevel = 0;
+  currentLevel = -1;
   autoQuality = true;
   audioTracks = [AUDIO_TRACK];
-  currentAudioTrack = 0;
+  currentAudioTrack = -1;
   videoGroups = [{ altGroup: 1, tracks: [VIDEO_TRACK] }];
   diagnosticSource = new TestDiagnosticSource();
 }
