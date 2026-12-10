@@ -97,10 +97,10 @@ class TestPlaya extends TestEmitter {
   state = 'loading';
   activeMediaType: 'video' | 'canvas' | null = null;
   levels = [LEVEL];
-  currentLevel = 0;
+  currentLevel = -1;
   autoQuality = true;
   audioTracks = [AUDIO_TRACK];
-  currentAudioTrack = 0;
+  currentAudioTrack = -1;
   videoGroups = [{ altGroup: 1, tracks: [VIDEO_TRACK] }];
   diagnosticSource = new TestDiagnosticSource();
 }
@@ -142,6 +142,9 @@ function play(engine: TestPlaya, activeMediaType: 'video' | 'canvas'): void {
   source.connections = [{ connection: CONNECTION }];
   source.emit('session_established', { type: 'session_established', selectedVersion: 0n });
   source.emit('catalog_received', { type: 'catalog_received', catalog: { version: 1, tracks: CATALOG_TRACKS } });
+  engine.currentLevel = 0;
+  engine.currentAudioTrack = 0;
+  source.emit('selection_changed', { type: 'selection_changed' });
   source.subscriptions = [activeSubscription('video', 'video', 2n)];
   source.emit('track_subscribed', { type: 'track_subscribed', trackName: 'video', mediaType: 'video', requestId: 2n });
 
@@ -255,6 +258,33 @@ describe('playaStatsFeature', () => {
     engine.emit('audiochange', { track: AUDIO_TRACK });
 
     expect(store.state.playaCatalog).toMatchObject({ currentLevel: 1, autoQuality: false, currentAudioTrack: 1 });
+  });
+
+  it('follows a selection the facade adopts without an event', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+
+    expect(store.state.playaCatalog).toMatchObject({ currentLevel: -1, currentAudioTrack: -1 });
+
+    engine.currentLevel = 0;
+    engine.diagnosticSource.emit('selection_changed', { type: 'selection_changed' });
+
+    expect(store.state.playaCatalog).toMatchObject({ currentLevel: 0, currentAudioTrack: -1 });
+  });
+
+  it('rereads the selection on catalog_updated', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+    const level = { ...LEVEL, trackName: 'video-1080', label: '1080p', width: 1920, height: 1080 };
+
+    engine.levels = [level];
+    engine.currentLevel = 0;
+    engine.diagnosticSource.emit('catalog_updated', {
+      type: 'catalog_updated',
+      catalog: { version: 2, tracks: [{ ...VIDEO_TRACK, name: 'video-1080' }] },
+    });
+
+    expect(store.state.playaCatalog).toMatchObject({ levels: [level], currentLevel: 0 });
   });
 
   it('updates the panel rows on catalog_updated', () => {

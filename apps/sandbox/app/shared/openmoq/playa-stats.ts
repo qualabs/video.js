@@ -115,7 +115,9 @@ export const playaStatsFeature = definePlayerFeature({
 
       const syncSelection = () => syncCatalog(readSelection(player));
 
-      const syncTracks = (event: CatalogEvent) => syncCatalog({ tracks: toPlayaCatalogTracks(event.catalog.tracks) });
+      // The facade subscribes to the engine first, so it has applied the catalog's selection by now.
+      const syncTracks = (event: CatalogEvent) =>
+        syncCatalog({ tracks: toPlayaCatalogTracks(event.catalog.tracks), ...readSelection(player) });
 
       // Playa 0.7.0 switches renditions without subscription events, so the engine's active subscriptions are the
       // source of truth; a refusal stays listed until its track is active.
@@ -157,6 +159,7 @@ export const playaStatsFeature = definePlayerFeature({
         player.on('audiochange', syncSelection),
         source.on('catalog_received', syncTracks),
         source.on('catalog_updated', syncTracks),
+        source.on('selection_changed', syncSelection),
         source.on('track_subscribed', syncSubscriptions),
         source.on('track_unsubscribed', syncSubscriptions),
         source.on('track_subscribe_failed', syncFailure),
