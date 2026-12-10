@@ -38,6 +38,15 @@ export interface PlayaCatalogTrack {
   renderGroup?: number;
   altGroup?: number;
   isLive: boolean;
+  codec?: string;
+  bitrate?: number;
+  width?: number;
+  height?: number;
+  framerate?: number;
+  samplerate?: number;
+  channelConfig?: string;
+  lang?: string;
+  targetLatency?: number;
 }
 
 export interface PlayaSubscription {
@@ -96,14 +105,41 @@ export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
 }
 
 export function toPlayaCatalogTracks(tracks: readonly CatalogTrack[]): PlayaCatalogTrack[] {
-  return tracks.map(({ name, packaging, role, renderGroup, altGroup, isLive }) => ({
-    name,
-    packaging,
-    ...(!isUndefined(role) && { role }),
-    ...(!isUndefined(renderGroup) && { renderGroup }),
-    ...(!isUndefined(altGroup) && { altGroup }),
-    isLive,
-  }));
+  return tracks.map(
+    ({
+      name,
+      packaging,
+      role,
+      renderGroup,
+      altGroup,
+      isLive,
+      codec,
+      bitrate,
+      width,
+      height,
+      framerate,
+      samplerate,
+      channelConfig,
+      lang,
+      targetLatency,
+    }) => ({
+      name,
+      packaging,
+      ...(!isUndefined(role) && { role }),
+      ...(!isUndefined(renderGroup) && { renderGroup }),
+      ...(!isUndefined(altGroup) && { altGroup }),
+      isLive,
+      ...(!isUndefined(codec) && { codec }),
+      ...(!isUndefined(bitrate) && { bitrate }),
+      ...(!isUndefined(width) && { width }),
+      ...(!isUndefined(height) && { height }),
+      ...(!isUndefined(framerate) && { framerate }),
+      ...(!isUndefined(samplerate) && { samplerate }),
+      ...(!isUndefined(channelConfig) && { channelConfig }),
+      ...(!isUndefined(lang) && { lang }),
+      ...(!isUndefined(targetLatency) && { targetLatency }),
+    })
+  );
 }
 
 export function toPlayaSubscriptions(subscriptions: readonly PlayerDiagnosticSubscription[]): PlayaSubscription[] {

@@ -30,7 +30,19 @@ export function toPlayaCatalogView(catalog: PlayaCatalog | null): PlayaCatalogVi
       { id: 'audio', label: 'Audio', value: catalog ? formatAudioTrack(catalog) : UNKNOWN },
     ],
     tracks: {
-      columns: ['Name', 'Packaging', 'Role', 'Render group', 'Alt group'],
+      columns: [
+        'Name',
+        'Packaging',
+        'Role',
+        'Render group',
+        'Alt group',
+        'Codec',
+        'Bitrate',
+        'Video',
+        'Audio',
+        'Lang',
+        'Target latency',
+      ],
       rows: (catalog?.tracks ?? []).map(toTrackRow),
     },
     subscriptions: {
@@ -40,8 +52,25 @@ export function toPlayaCatalogView(catalog: PlayaCatalog | null): PlayaCatalogVi
   };
 }
 
-function toTrackRow({ name, packaging, role, renderGroup, altGroup }: PlayaCatalogTrack) {
-  return { id: name, cells: [name, packaging, role ?? NONE, formatGroup(renderGroup), formatGroup(altGroup)] };
+function toTrackRow(track: PlayaCatalogTrack) {
+  const { name, packaging, role, renderGroup, altGroup, codec, bitrate, lang, targetLatency } = track;
+
+  return {
+    id: name,
+    cells: [
+      name,
+      packaging,
+      role ?? NONE,
+      formatGroup(renderGroup),
+      formatGroup(altGroup),
+      codec ?? NONE,
+      isUndefined(bitrate) ? NONE : formatBitrate(bitrate),
+      formatVideo(track),
+      formatAudio(track),
+      lang ?? NONE,
+      isUndefined(targetLatency) ? NONE : `${targetLatency} ms`,
+    ],
+  };
 }
 
 function toSubscriptionRow({ trackName, mediaType, requestId, status, errorCode, reason }: PlayaSubscription) {
@@ -52,6 +81,20 @@ function toSubscriptionRow({ trackName, mediaType, requestId, status, errorCode,
 
 function formatGroup(group: number | undefined): string {
   return isUndefined(group) ? NONE : String(group);
+}
+
+function formatVideo({ width, height, framerate }: PlayaCatalogTrack): string {
+  const size = !isUndefined(width) && !isUndefined(height) && `${width}×${height}`;
+  const rate = !isUndefined(framerate) && `${framerate} fps`;
+
+  return [size, rate].filter(Boolean).join(' @ ') || NONE;
+}
+
+function formatAudio({ samplerate, channelConfig }: PlayaCatalogTrack): string {
+  const rate = !isUndefined(samplerate) && `${samplerate / 1000} kHz`;
+  const channels = !isUndefined(channelConfig) && `${channelConfig} ch`;
+
+  return [rate, channels].filter(Boolean).join(', ') || NONE;
 }
 
 function formatRendition({ levels, currentLevel, autoQuality }: PlayaCatalog): string {

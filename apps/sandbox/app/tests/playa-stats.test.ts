@@ -186,7 +186,7 @@ describe('playaStatsFeature', () => {
       },
       playaCatalog: {
         tracks: [
-          { name: 'video', packaging: 'loc', role: 'video', isLive: true },
+          { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' },
           { name: 'audio', packaging: 'loc', role: 'audio', isLive: true },
         ],
         subscriptions: [{ trackName: 'video', mediaType: 'video', requestId: '2', status: 'subscribed' }],
@@ -239,7 +239,7 @@ describe('playaStatsFeature', () => {
 
     expect(store.state.playaInfo?.activeMediaType).toBe('canvas');
     expect(store.state.playaCatalog?.tracks).toEqual([
-      { name: 'video', packaging: 'loc', role: 'video', isLive: true },
+      { name: 'video', packaging: 'loc', role: 'video', isLive: true, codec: 'avc1.640028' },
     ]);
     expect(store.state.playaCatalog?.levels).toEqual([LEVEL]);
     expect(store.state.playaCatalog?.subscriptions).toEqual([
@@ -299,7 +299,7 @@ describe('playaStatsFeature', () => {
     });
 
     expect(toPlayaCatalogView(store.state.playaCatalog).tracks.rows).toEqual([
-      { id: 'video-720', cells: ['video-720', 'cmaf', 'video', '—', '1'] },
+      { id: 'video-720', cells: ['video-720', 'cmaf', 'video', '—', '1', 'avc1.640028', '—', '—', '—', '—', '—'] },
     ]);
   });
 

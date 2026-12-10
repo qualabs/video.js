@@ -21,8 +21,22 @@ const AUDIO_TRACKS = [
 ];
 const CATALOG: PlayaCatalog = {
   tracks: [
-    { name: 'video-1080', packaging: 'cmaf', role: 'video', renderGroup: 1, altGroup: 0, isLive: true },
-    { name: 'audio-en', packaging: 'cmaf', isLive: true },
+    {
+      name: 'video-1080',
+      packaging: 'cmaf',
+      role: 'video',
+      renderGroup: 1,
+      altGroup: 0,
+      isLive: true,
+      codec: 'avc1.640028',
+      bitrate: 4.5e6,
+      width: 1920,
+      height: 1080,
+      framerate: 60,
+      targetLatency: 1_000,
+    },
+    { name: 'audio-en', packaging: 'cmaf', isLive: true, samplerate: 44_100, channelConfig: '2', lang: 'en' },
+    { name: 'video-360', packaging: 'loc', isLive: true, bitrate: 600_000, framerate: 30 },
   ],
   subscriptions: [
     { trackName: 'video-1080', mediaType: 'video', requestId: '4', status: 'subscribed' },
@@ -46,10 +60,38 @@ describe('toPlayaCatalogView', () => {
   it('lists the catalog tracks, with a placeholder for what they leave out', () => {
     const { tracks } = toPlayaCatalogView(CATALOG);
 
-    expect(tracks.columns).toEqual(['Name', 'Packaging', 'Role', 'Render group', 'Alt group']);
+    expect(tracks.columns).toEqual([
+      'Name',
+      'Packaging',
+      'Role',
+      'Render group',
+      'Alt group',
+      'Codec',
+      'Bitrate',
+      'Video',
+      'Audio',
+      'Lang',
+      'Target latency',
+    ]);
     expect(tracks.rows).toEqual([
-      { id: 'video-1080', cells: ['video-1080', 'cmaf', 'video', '1', '0'] },
-      { id: 'audio-en', cells: ['audio-en', 'cmaf', '—', '—', '—'] },
+      {
+        id: 'video-1080',
+        cells: [
+          'video-1080',
+          'cmaf',
+          'video',
+          '1',
+          '0',
+          'avc1.640028',
+          '4.5 Mbps',
+          '1920×1080 @ 60 fps',
+          '—',
+          '—',
+          '1000 ms',
+        ],
+      },
+      { id: 'audio-en', cells: ['audio-en', 'cmaf', '—', '—', '—', '—', '—', '—', '44.1 kHz, 2 ch', 'en', '—'] },
+      { id: 'video-360', cells: ['video-360', 'loc', '—', '—', '—', '—', '600 kbps', '30 fps', '—', '—', '—'] },
     ]);
   });
 
