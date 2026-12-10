@@ -1,4 +1,4 @@
-import type { AudioTrack, Level, Player } from '@openmoq/playa';
+import type { AudioTrack, Level, MediaSelectionOptions, Player, Program, View } from '@openmoq/playa';
 import type {
   AudioTrackLike,
   MediaAudioTrackCapability,
@@ -22,14 +22,21 @@ type MediaTracksHost = OpenMoqEngineHost &
   MediaVideoRenditionCapability;
 
 /**
- * Mirrors Playa levels into `videoRenditions` under one `main` track and its audio tracks into `audioTracks`; selection
- * goes to `setQuality()` / `selectAudioTrack()`. Needs `MediaTracksMixin` earlier in the chain.
+ * Mirrors each Playa view (a render group × video alternate group, across all programs) into one video track whose
+ * renditions are that view's levels, and its audio tracks into `audioTracks`; selection goes to `selectProgram()` /
+ * `selectView()`, `setQuality()` and `selectAudioTrack()`. Needs `MediaTracksMixin` earlier in the chain.
+ *
+ * PoC: render-group selection, not for merge.
  */
 export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost>>(BaseClass: Base) {
   // SAFETY: `Base` extends `Constructor<MediaTracksHost>`; the mixin widens it to extend the class.
   class OpenMoqMediaTracks extends (BaseClass as Constructor<MediaTracksHost>) {
     #unsubscribes: (() => void)[] = [];
     #videoTrack: VideoTrackLike | null = null;
+    // Signature of the views the video tracks were built from.
+    #viewsKey = '';
+    // The view id sent to Playa that it has not yet adopted or failed.
+    #requestedView: string | undefined;
     // The level identity last sent to Playa, or undefined for auto.
     #requested: string | undefined;
     // The audio track id sent to Playa that it has not yet adopted or failed.
@@ -46,6 +53,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       this.addEventListener('error', this.#reset);
       this.videoRenditions.addEventListener('change', this.#switchRendition);
       this.audioTracks.addEventListener('change', this.#switchAudioTrack);
+      this.videoTracks.addEventListener('change', this.#switchVideoTrack);
     }
 
     detach() {
@@ -62,6 +70,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       this.removeEventListener('error', this.#reset);
       this.videoRenditions.removeEventListener('change', this.#switchRendition);
       this.audioTracks.removeEventListener('change', this.#switchAudioTrack);
+      this.videoTracks.removeEventListener('change', this.#switchVideoTrack);
 
       super.destroy();
     }
@@ -77,11 +86,14 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
         engine.on('levelsloaded', () => this.#mirrorAudioTracks(engine)),
         engine.on('qualitychange', ({ level }) => this.#onQualityChange(engine, level)),
         engine.on('audiochange', () => this.#onAudioChange(engine)),
+        engine.on('programchange', () => this.#onSelectionAdopted(engine)),
+        engine.on('viewchange', () => this.#onSelectionAdopted(engine)),
       ];
     };
 
     // Playa swaps its levels on catalog updates and selection changes without an event, so they are re-read first.
     #onQualityChange(engine: Player, level: Level) {
+      this.#mirrorViews(engine);
       this.#mirrorLevels(engine.levels);
       this.#setActiveRendition(level);
     }
@@ -91,14 +103,92 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       const { engine } = this;
       if (!engine) return;
 
+      this.#mirrorViews(engine);
       this.#mirrorLevels(engine.levels);
       this.#mirrorAudioTracks(engine);
+    };
+
+    // Programs and views carry no list event, so they are re-read on every adoption.
+    #onSelectionAdopted(engine: Player) {
+      if (this.#requestedView === engine.currentView) this.#requestedView = undefined;
+
+      this.#mirrorViews(engine);
+      this.#mirrorLevels(engine.levels);
+      this.#mirrorAudioTracks(engine);
+    }
+
+    // One track per view. A change in the views rebuilds every track; otherwise only `selected` is re-marked.
+    #mirrorViews(engine: Player) {
+      const entries = listViews(engine.programs);
+      if (!entries.length) return;
+
+      const key = JSON.stringify(entries.map(({ view, label }) => [view.id, label, view.levels.map(levelIdentity)]));
+      const wanted = this.#requestedView ?? engine.currentView;
+      const selectedId = entries.find(({ view }) => view.id === wanted)?.view.id ?? entries[0]!.view.id;
+
+      if (key !== this.#viewsKey) {
+        this.#removeVideoTracks();
+        this.#videoTrack = null;
+        this.#viewsKey = key;
+
+        for (const [index, { view, label }] of entries.entries()) {
+          const videoTrack = this.addVideoTrack(index === 0 ? 'main' : 'alternative', label);
+
+          videoTrack.id = view.id;
+
+          // Selected before renditions are added, or `addrendition` does not fire.
+          if (view.id === selectedId) {
+            videoTrack.selected = true;
+            this.#videoTrack = videoTrack;
+          }
+
+          for (const level of view.levels) addRendition(videoTrack, level);
+        }
+
+        return;
+      }
+
+      const videoTrack = this.videoTracks.getTrackById(selectedId);
+
+      if (videoTrack && !videoTrack.selected) {
+        this.#videoTrack = videoTrack;
+        videoTrack.selected = true;
+      }
+    }
+
+    #switchVideoTrack = () => {
+      const { engine } = this;
+      const videoTrack = this.videoTracks[this.videoTracks.selectedIndex];
+      // Before Playa adopts a view, the selection is the adapter's own default.
+      if (!engine?.currentView || !videoTrack?.id) return;
+
+      this.#videoTrack = videoTrack;
+
+      const requested = videoTrack.id;
+      if (requested === (this.#requestedView ?? engine.currentView)) return;
+
+      // A pin belongs to the previous view's ladder, so the new view starts on auto.
+      this.#requested = undefined;
+      this.#requestedView = requested;
+      this.videoRenditions.selectedIndex = -1;
+
+      selectView(engine, requested).catch((cause) => {
+        if (__DEV__) console.warn('[openmoq-video] Failed to switch the video track.', cause);
+
+        if (engine !== this.engine || requested !== this.#requestedView) return;
+
+        this.#requestedView = undefined;
+        this.#mirrorViews(engine);
+      });
     };
 
     // The list keeps only insertion order, so renditions are re-added from the first mismatch on, keeping `selected` by
     // identity.
     #mirrorLevels(levels: readonly Level[]) {
       if (!this.#videoTrack && !levels.length) return;
+
+      // While a view switch is pending, Playa's levels are still the previous view's.
+      if (this.#requestedView && this.#requestedView !== this.engine?.currentView) return;
 
       const videoTrack = (this.#videoTrack ??= this.#addMainTrack());
       const renditions = [...this.videoRenditions];
@@ -274,6 +364,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
       this.#unsubscribes = [];
       this.#videoTrack = null;
+      this.#viewsKey = '';
+      this.#requestedView = undefined;
       this.#requested = undefined;
       this.#requestedAudio = undefined;
       this.#removeVideoTracks();
@@ -296,6 +388,83 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
   // SAFETY: the subclass keeps every member of `Base` and only adds private state.
   return OpenMoqMediaTracks as unknown as Base;
+}
+
+interface ViewEntry {
+  program: Program;
+  view: View;
+  label: string;
+}
+
+// Every view of every program, labelled from the catalog track label, else a levels summary when no other view has the
+// same one, else a number. A catalog label repeated across programs gets the program's label.
+function listViews(programs: readonly Program[]): ViewEntry[] {
+  const entries = programs.flatMap((program) =>
+    program.views.map((view) => ({ program, view, catalog: catalogLabel(view), summary: levelsSummary(view.levels) }))
+  );
+
+  return entries.map(({ program, view, catalog, summary }, index) => {
+    const others = entries.filter((other) => other.view !== view);
+    let label = `Video ${index + 1}`;
+
+    if (catalog) {
+      const repeated = others.some((other) => other.catalog === catalog && other.program !== program);
+
+      label = repeated ? `${catalog} (${program.label})` : catalog;
+    } else if (summary && !others.some((other) => !other.catalog && other.summary === summary)) {
+      label = summary;
+    }
+
+    return { program, view, label };
+  });
+}
+
+// Playa falls back to `View <altGroup>` or the track name when the catalog has no label.
+function catalogLabel(view: View): string | undefined {
+  const fallback =
+    view.label === `View ${view.altGroup}` || view.levels.some((level) => level.trackName === view.label);
+
+  return fallback ? undefined : view.label;
+}
+
+function levelsSummary(levels: readonly Level[]): string {
+  return [...new Set(levels.map((level) => level.label))].join(' / ');
+}
+
+// Playa rejects a view of another program, so the program is adopted first, then the view if Playa picked another.
+async function selectView(engine: Player, id: string) {
+  const program = engine.programs.find((candidate) => candidate.views.some((view) => view.id === id));
+  if (!program) throw new RangeError(`Unknown view ${id}`);
+
+  if (program.id !== engine.currentProgram) await engine.selectProgram(program.id, await sameClockMap(engine, true));
+
+  if (engine.currentView !== id) await engine.selectView(id, await sameClockMap(engine, false));
+}
+
+// PoC only. Playa refuses a switch to another alternate set without a map from the target's media time to the playing
+// reference (MSF does not align render groups). Assumes every track of the broadcast shares one media clock, as the
+// node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for an unchanged output.
+async function sameClockMap(engine: Player, withAudio: boolean): Promise<MediaSelectionOptions | undefined> {
+  // The first read arms the observation, so it may be null for a moment.
+  let reference = engine.mediaTimelineReference;
+
+  for (let attempt = 0; !reference && attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    reference = engine.mediaTimelineReference;
+  }
+
+  if (!reference) return undefined;
+
+  const anchor = { sourceTimeUs: reference.observedSourceTimeUs, referenceTimeUs: reference.observedSourceTimeUs };
+
+  return {
+    timeline: {
+      kind: 'reference-map',
+      referenceToken: reference.token,
+      video: anchor,
+      ...(withAudio && engine.audioTracks.length ? { audio: anchor } : {}),
+    },
+  };
 }
 
 function levelIdentity(level: Level): string {
