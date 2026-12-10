@@ -8,11 +8,11 @@
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
 //   debug             Shows the debug overlay below the player.
 import '@app/styles.css';
+import './player';
+import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
+import '@videojs/html/media/openmoq-video';
 import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
-import { playaStatsFeature } from '@app/shared/openmoq/playa-stats';
-import { createPlayer } from '@videojs/html';
-import { liveVideoFeatures } from '@videojs/html/live-video';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
@@ -21,15 +21,8 @@ const html = String.raw;
 
 type Draft = NonNullable<OpenMoqSource['draftVersion']>;
 
-const { PlayerElement } = createPlayer({ features: [...liveVideoFeatures, playaStatsFeature] });
-
-customElements.define('openmoq-video-player', PlayerElement);
 customElements.define(OpenMoqDebugOverlayElement.tagName, OpenMoqDebugOverlayElement);
 customElements.define(OpenMoqCatalogPanelElement.tagName, OpenMoqCatalogPanelElement);
-
-// The player attaches to the skin's container and the media as they connect, so they are defined after it, in order.
-await import('@videojs/html/live-video/skin');
-await import('@videojs/html/media/openmoq-video');
 
 const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
