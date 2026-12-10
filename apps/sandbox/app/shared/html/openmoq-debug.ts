@@ -21,6 +21,9 @@ export class OpenMoqCatalogPanelElement extends UIElement {
 
   readonly #playaStats = new PlayerController(this, playerContext, selectPlayaStats);
 
+  // Playa is sampled every second, and rewriting unchanged markup would drop a text selection.
+  #markup = '';
+
   protected override update(changed: PropertyValues): void {
     super.update(changed);
 
@@ -30,7 +33,7 @@ export class OpenMoqCatalogPanelElement extends UIElement {
     // Relay and catalog strings are untrusted, so every value is escaped.
     const { current, tracks, subscriptions } = toPlayaCatalogView(playaStats.playaCatalog);
 
-    this.innerHTML = html`
+    const markup = html`
       <h2 class="font-semibold">Catalog and tracks</h2>
       <dl class="grid grid-cols-[auto_1fr] gap-x-4">
         ${current
@@ -43,6 +46,10 @@ export class OpenMoqCatalogPanelElement extends UIElement {
       </dl>
       ${renderTable('Catalog tracks', tracks)} ${renderTable('Subscriptions', subscriptions)}
     `;
+    if (markup === this.#markup) return;
+
+    this.#markup = markup;
+    this.innerHTML = markup;
   }
 }
 
