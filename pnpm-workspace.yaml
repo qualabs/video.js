@@ -65,6 +65,15 @@ catalog:
 overrides:
   vite@*: 'catalog:'
   vitest@*: 'catalog:'
+  '@openmoq/browser': file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz
+  '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz
+  '@openmoq/locmaf': file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz
+  '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz
+  '@openmoq/playa': file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz
+  '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz
+  '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
+  '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
+  '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz
 minimumReleaseAgeExclude:
   - vite-plus
   - '@voidzero-dev/*'
