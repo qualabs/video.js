@@ -80,7 +80,7 @@ const PLAYA_ERRORS = Object.entries(PlayerErrorCode).map(([name, playaErrorCode]
   code: MEDIA_ERROR_CODE_BY_PLAYA_ERROR_CODE.get(playaErrorCode),
 }));
 
-// jsdom has neither `VideoDecoder` nor `MediaSource`, so playa reports itself unsupported.
+// jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
 beforeEach(() => {
   vi.spyOn(Player, 'checkSupport').mockReturnValue({ ...Player.checkSupport(), supported: true });
 });
@@ -91,6 +91,7 @@ afterEach(() => {
   playerOptions.length = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Mirrors the host template: the canvas Playa may draw into sits beside the video. */
@@ -801,6 +802,40 @@ describe('OpenMoqAdapter', () => {
       expect(loadstart).not.toHaveBeenCalled();
       expect(media.engine).toBeNull();
     });
+
+    it.each([
+      { page: 'without WebTransport', webTransport: false, secure: true },
+      { page: 'on an insecure page', webTransport: true, secure: false },
+    ])(
+      'fails a browser $page as source not supported, though it has WebSocket and a decoder',
+      async ({ webTransport, secure }) => {
+        vi.mocked(Player.checkSupport).mockRestore();
+        vi.stubGlobal('VideoDecoder', class {});
+        vi.stubGlobal('WebTransport', webTransport ? class {} : undefined);
+        vi.stubGlobal('isSecureContext', secure);
+
+        const media = setup();
+        const loadstart = vi.fn();
+
+        media.addEventListener('loadstart', loadstart);
+        media.source = SOURCE;
+        await flush();
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+          fatal: true,
+          data: {
+            support: {
+              supported: false,
+              transport: 'websocket',
+              decoder: 'webcodecs',
+            },
+          },
+        });
+        expect(loadstart).not.toHaveBeenCalled();
+        expect(media.engine).toBeNull();
+      }
+    );
   });
 
   describe('live state', () => {
