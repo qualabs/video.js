@@ -34,7 +34,7 @@ const playaErrorCodeToMediaErrorCode = new Map<number, number>([
   [PlayerErrorCode.CATALOG_WAIT_TIMEOUT, MediaError.MEDIA_ERR_NETWORK],
   [PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
   [PlayerErrorCode.SEEK_FAILED, MediaError.MEDIA_ERR_CUSTOM],
-  [PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+  [PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
   [PlayerErrorCode.SUBSCRIPTION_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
   [PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
   [PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
