@@ -1,4 +1,11 @@
-import { type Level, Player, type PlayerEventMap, type PlayerOptions, type VideoPresentation } from '@openmoq/playa';
+import {
+  type Level,
+  Player,
+  PlayerErrorCode,
+  type PlayerEventMap,
+  type PlayerOptions,
+  type VideoPresentation,
+} from '@openmoq/playa';
 import { isMediaVolumeCapable, MediaError, MediaReadyState } from '@videojs/media';
 import { createPublicPromise, noop, type PublicPromise } from '@videojs/utils/function';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -43,12 +50,18 @@ type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
 const adapters: OpenMoqAdapter[] = [];
 
+// jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
+beforeEach(() => {
+  vi.spyOn(Player, 'checkSupport').mockReturnValue({ ...Player.checkSupport(), supported: true });
+});
+
 afterEach(() => {
   for (const media of adapters.splice(0)) media.destroy();
 
   playerOptions.length = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Mirrors the host template: the canvas Playa may draw into sits beside the video. */
@@ -485,7 +498,7 @@ describe('OpenMoqAdapter', () => {
   });
 
   describe('error', () => {
-    it('reports a failed load as a fatal network error', async () => {
+    it('reports a failed load as a fatal network error with its default message', async () => {
       const media = setup();
       const onError = vi.fn();
 
@@ -494,7 +507,12 @@ describe('OpenMoqAdapter', () => {
       await flush();
 
       expect(onError).toHaveBeenCalledOnce();
-      expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_NETWORK, fatal: true });
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_NETWORK,
+        fatal: true,
+        message: MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK],
+      });
+      expect(media.error?.data).toEqual({ cause: expect.any(Error) });
     });
 
     it('clears for a new source and reports its failure again', async () => {
@@ -619,6 +637,183 @@ describe('OpenMoqAdapter', () => {
       expect(media.engine).toBeNull();
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_CUSTOM, data: { playaErrorCode: 1 } });
     });
+
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST, MediaError.MEDIA_ERR_NETWORK],
+      ['LOAD_FAILED', PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
+      ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
+      ['CATALOG_LOAD_FAILED', PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['ALL_TRACKS_REFUSED', PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['SELECTION_FAILED', PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
+    ])('reports a fatal %s as MediaError code %i', async (_name, playaErrorCode, code) => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: playaErrorCode, message: 'playa failure' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(onError.mock.calls[0]?.[0]).toMatchObject({ error: media.error, message: media.error?.message });
+      expect(media.error).toMatchObject({ code, fatal: true, data: { playaErrorCode, message: 'playa failure' } });
+    });
+
+    it("shows the default message of the mapped code instead of playa's", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.CONNECTION_LOST, message: 'playa failure' });
+
+      expect(media.error?.message).toBe(MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK]);
+    });
+
+    it("warns with playa's code and message", async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'catalog refused' });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('0x1302: catalog refused'));
+    });
+
+    it("reports an unknown fatal code as a custom error with playa's message", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: 0x1fff, message: 'playa failure' });
+
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_CUSTOM,
+        fatal: true,
+        message: 'playa failure',
+        data: { playaErrorCode: 0x1fff, message: 'playa failure' },
+      });
+    });
+
+    it('ignores a recoverable error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'track refused' });
+
+      expect(media.error).toBeNull();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the first fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.CONNECTION_LOST, message: 'connection lost' });
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.VIDEO_DECODE_ERROR, message: 'decode failed' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_NETWORK);
+    });
+
+    it('reports a refused catalog, which playa announces after load resolves, as source not supported', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'catalog refused' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+    });
+
+    it('keeps a catalog subscription that failed to send, which playa announces before it rejects the load', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      vi.spyOn(Player.prototype, 'load').mockImplementation(async () => {
+        emit('error', { severity: 'fatal', code: PlayerErrorCode.CATALOG_LOAD_FAILED, message: 'catalog not sent' });
+        throw new Error('catalog not sent');
+      });
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+        data: { playaErrorCode: PlayerErrorCode.CATALOG_LOAD_FAILED },
+      });
+    });
+
+    it('fails an unsupported browser before building a Player', async () => {
+      const media = setup();
+      const loadstart = vi.fn();
+      const onError = vi.fn();
+
+      const support = { ...Player.checkSupport(), supported: false, reason: 'No decoder available' };
+
+      vi.spyOn(Player, 'checkSupport').mockReturnValue(support);
+      media.addEventListener('loadstart', loadstart);
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+        fatal: true,
+        message: MediaError.defaultMessages[MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+        data: { support },
+      });
+      expect(loadstart).not.toHaveBeenCalled();
+      expect(media.engine).toBeNull();
+    });
+
+    it.each([
+      { page: 'without WebTransport', webTransport: false, secure: true },
+      { page: 'on an insecure page', webTransport: true, secure: false },
+    ])(
+      'fails a browser $page as source not supported, though it has WebSocket and a decoder',
+      async ({ webTransport, secure }) => {
+        vi.mocked(Player.checkSupport).mockRestore();
+        vi.stubGlobal('VideoDecoder', class {});
+        vi.stubGlobal('WebTransport', webTransport ? class {} : undefined);
+        vi.stubGlobal('isSecureContext', secure);
+
+        const media = setup();
+        const loadstart = vi.fn();
+
+        media.addEventListener('loadstart', loadstart);
+        media.source = SOURCE;
+        await flush();
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+          fatal: true,
+          data: {
+            support: {
+              supported: false,
+              transport: 'websocket',
+              decoder: 'webcodecs',
+            },
+          },
+        });
+        expect(loadstart).not.toHaveBeenCalled();
+        expect(media.engine).toBeNull();
+      }
+    );
   });
 
   describe('live state', () => {

@@ -34,8 +34,19 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 
 ## Requirements
 
-- The browser must support WebTransport.
+- The browser must support WebTransport, in a secure context (HTTPS or `localhost`).
 - A Content Security Policy must allow the relay origin in `connect-src`.
+
+## Errors
+
+A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection or a
+failed media subscription is a network error (2), a decoder failure is a decode error (3), and a catalog that fails to
+load or parse, or a relay that refuses the stream, is source not supported (4). Playa's code and message stay in
+`error.data` as `playaErrorCode` and `message`. A recoverable Playa error leaves `error` unset.
+
+A browser Playa cannot play in (no WebTransport in a secure context, or no decoder) fails with code 4 before it
+connects, with no `loadstart`, and Playa's support report in `error.data.support`. A relay that closes the session
+also ends with a network error: Playa treats the closed session as terminal, so a new `source` is needed to play again.
 
 ## Status
 
