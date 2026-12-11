@@ -2,6 +2,7 @@ import { PlayerController, type PropertyValues, playerContext, UIElement } from 
 import { escapeHtml } from '@videojs/utils/string';
 
 import { type PlayaDebugTable, toPlayaCatalogView } from '../openmoq/playa-catalog-view';
+import { selectPlayaEvents } from '../openmoq/playa-events';
 import { selectPlayaStats } from '../openmoq/playa-stats';
 
 const html = String.raw;
@@ -45,6 +46,35 @@ export class OpenMoqCatalogPanelElement extends UIElement {
           .join('')}
       </dl>
       ${renderTable('Catalog tracks', tracks)} ${renderTable('Subscriptions', subscriptions)}
+    `;
+    if (markup === this.#markup) return;
+
+    this.#markup = markup;
+    this.innerHTML = markup;
+  }
+}
+
+// PoC: the newest rows of `playaEvents`, a stand-in for #16's panel.
+export class OpenMoqEventLogElement extends UIElement {
+  static readonly tagName = 'openmoq-event-log';
+
+  readonly #playaEvents = new PlayerController(this, playerContext, selectPlayaEvents);
+
+  #markup = '';
+
+  protected override update(changed: PropertyValues): void {
+    super.update(changed);
+
+    const playaEvents = this.#playaEvents.value?.playaEvents;
+    if (!playaEvents) return;
+
+    const lines = playaEvents
+      .slice(-40)
+      .reverse()
+      .map(({ time, source, type, details }) => `${time}ms ${source} ${type} ${JSON.stringify(details)}`);
+    const markup = html`
+      <h2 class="font-semibold">Events (newest first)</h2>
+      <pre class="max-h-80 overflow-auto font-mono text-xs">${escapeHtml(lines.join('\n')) || 'None'}</pre>
     `;
     if (markup === this.#markup) return;
 

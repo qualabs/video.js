@@ -21,6 +21,10 @@ export interface FacadeEventMap {
   audiochange: { track: PlayaPlayer['audioTracks'][number] };
   audiochangefailed: { trackId: string; message: string };
   qualitychange: { level: PlayaPlayer['levels'][number]; auto: boolean };
+  programchange: { program: PlayaPlayer['programs'][number] | null };
+  programchangefailed: { programId: string; message: string };
+  viewchange: { view: PlayaPlayer['views'][number] | null };
+  viewchangefailed: { viewId: string; message: string };
 }
 
 export type EngineEventMap = Pick<
@@ -104,6 +108,10 @@ export const facadeEventDetails: EventDetailsMap<FacadeEventMap> = {
   }),
   audiochangefailed: ({ trackId, message }) => ({ trackId, message }),
   qualitychange: ({ level: { trackName, label, bitrate }, auto }) => ({ trackName, label, bitrate, auto }),
+  programchange: ({ program }) => (program ? { programId: program.id, label: program.label } : {}),
+  programchangefailed: ({ programId, message }) => ({ programId, message }),
+  viewchange: ({ view }) => (view ? { viewId: view.id, label: view.label } : {}),
+  viewchangefailed: ({ viewId, message }) => ({ viewId, message }),
 };
 
 export const engineEventDetails: EventDetailsMap<EngineEventMap> = {

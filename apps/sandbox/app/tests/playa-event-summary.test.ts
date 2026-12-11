@@ -33,6 +33,9 @@ const CATALOG: EngineEventMap['catalog_received']['catalog'] = {
   ],
 };
 
+const VIEW = { id: 'v20', label: 'Main Camera', altGroup: 20, levels: [LEVEL] };
+const PROGRAM = { id: 'p2', label: 'Program 2', renderGroup: 2, views: [VIEW], audioTracks: [AUDIO_TRACK] };
+
 type Cases<EventMap> = { [Type in keyof EventMap]: [EventMap[Type], PlayaEventDetails] };
 
 const FACADE_CASES: Cases<FacadeEventMap> = {
@@ -45,6 +48,16 @@ const FACADE_CASES: Cases<FacadeEventMap> = {
   qualitychange: [
     { level: LEVEL, auto: true },
     { trackName: 'video', label: '720p', bitrate: 1e6, auto: true },
+  ],
+  programchange: [{ program: PROGRAM }, { programId: 'p2', label: 'Program 2' }],
+  programchangefailed: [
+    { programId: 'p2', message: 'busy' },
+    { programId: 'p2', message: 'busy' },
+  ],
+  viewchange: [{ view: VIEW }, { viewId: 'v20', label: 'Main Camera' }],
+  viewchangefailed: [
+    { viewId: 'v21', message: 'busy' },
+    { viewId: 'v21', message: 'busy' },
   ],
 };
 

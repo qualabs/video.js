@@ -12,7 +12,11 @@ import './player';
 import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
 import '@videojs/html/media/openmoq-video';
-import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
+import {
+  OpenMoqCatalogPanelElement,
+  OpenMoqDebugOverlayElement,
+  OpenMoqEventLogElement,
+} from '@app/shared/html/openmoq-debug';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
@@ -23,6 +27,7 @@ type Draft = NonNullable<OpenMoqSource['draftVersion']>;
 
 customElements.define(OpenMoqDebugOverlayElement.tagName, OpenMoqDebugOverlayElement);
 customElements.define(OpenMoqCatalogPanelElement.tagName, OpenMoqCatalogPanelElement);
+customElements.define(OpenMoqEventLogElement.tagName, OpenMoqEventLogElement);
 
 const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -51,6 +56,7 @@ function showDebug(): void {
     html`
       <openmoq-debug-overlay class="mt-4 flex flex-col gap-4 rounded border bg-white p-4 text-sm">
         <openmoq-catalog-panel class="flex flex-col gap-4"></openmoq-catalog-panel>
+        <openmoq-event-log class="flex flex-col gap-2"></openmoq-event-log>
       </openmoq-debug-overlay>
     `
   );
