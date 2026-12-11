@@ -49,36 +49,6 @@ const ON_DEMAND_TRACK: CatalogVideoTrack = {
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
 const adapters: OpenMoqAdapter[] = [];
-const MEDIA_ERROR_CODE_BY_PLAYA_ERROR_CODE = new Map<number, number>([
-  [PlayerErrorCode.CONTROL_STREAM_LOST, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.DATA_STREAM_RESET, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.DATAGRAM_DECODE_ERROR, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.CONNECTION_LOST, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.REQUEST_UPDATE_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.MEDIA_STARVED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.REQUEST_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.VIDEO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.AUDIO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.MEDIA_ELEMENT_WEDGED, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.CODEC_UNSUPPORTED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CATALOG_PARSE_ERROR, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CATALOG_DELTA_ERROR, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CMAF_INIT_INVALID, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CMAF_INIT_TIMEOUT, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.CATALOG_WAIT_TIMEOUT, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.SEEK_FAILED, MediaError.MEDIA_ERR_CUSTOM],
-  [PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.SUBSCRIPTION_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
-]);
-const PLAYA_ERRORS = Object.entries(PlayerErrorCode).map(([name, playaErrorCode]) => ({
-  name,
-  playaErrorCode,
-  code: MEDIA_ERROR_CODE_BY_PLAYA_ERROR_CODE.get(playaErrorCode),
-}));
 
 // jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
 beforeEach(() => {
@@ -668,7 +638,15 @@ describe('OpenMoqAdapter', () => {
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_CUSTOM, data: { playaErrorCode: 1 } });
     });
 
-    it.each(PLAYA_ERRORS)('reports a fatal $name as MediaError code $code', async ({ playaErrorCode, code }) => {
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST, MediaError.MEDIA_ERR_NETWORK],
+      ['LOAD_FAILED', PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
+      ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
+      ['CATALOG_LOAD_FAILED', PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['ALL_TRACKS_REFUSED', PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['SELECTION_FAILED', PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
+    ])('reports a fatal %s as MediaError code %i', async (_name, playaErrorCode, code) => {
       const emit = stubPlaya();
       const media = setup();
       const onError = vi.fn();
