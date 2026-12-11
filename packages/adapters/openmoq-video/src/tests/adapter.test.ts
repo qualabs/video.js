@@ -145,8 +145,10 @@ async function loadMetadata(media: OpenMoqAdapter, emit: ReturnType<typeof stubP
   media.source = SOURCE;
   await nextEvent(media, 'loadstart');
 
+  const isLive = media.engine?.videoGroups[0]?.tracks[0]?.isLive !== false;
+
   emit('statechange', { state: 'loading' });
-  emit('ready', { levels: [], audioTracks: [] });
+  emit('ready', { isLive, levels: [], audioTracks: [] });
 }
 
 /** Plays a loaded live stream from 12.5 s and pauses it, with Playa's state order. */
@@ -284,7 +286,7 @@ describe('OpenMoqAdapter', () => {
       media.load();
       await nextEvent(media, 'loadstart');
       emit('statechange', { state: 'loading' });
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(media.error).toBeNull();
       expect(video.hidden).toBe(true);
@@ -558,7 +560,7 @@ describe('OpenMoqAdapter', () => {
 
       emit('statechange', { state: 'loading' });
       // Playa announces the levels right after `ready`, in the same call.
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
       emit('levelsloaded', { levels: [level(0, 'video-720p')] });
       loads[0]!.reject(new Error('Player destroyed'));
       await flush();
@@ -680,7 +682,7 @@ describe('OpenMoqAdapter', () => {
 
       const events = recordEvents(media, LIVE_EVENTS);
 
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(events).toEqual([]);
     });
@@ -841,7 +843,7 @@ describe('OpenMoqAdapter', () => {
       media.load();
       await nextEvent(media, 'loadstart');
       emit('statechange', { state: 'loading' });
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(media.liveEdgeStart).toBe(12.5);
     });
@@ -1199,7 +1201,7 @@ describe('OpenMoqAdapter', () => {
       expect(onVolumeChange).toHaveBeenCalledOnce();
     });
 
-    it('resumes LOC audio within the unmuting call, then reports the unmute', async () => {
+    it('resumes LOC audio within the unmuting call and reports the unmute', async () => {
       const media = setup();
       const onVolumeChange = vi.fn();
 
@@ -1211,10 +1213,11 @@ describe('OpenMoqAdapter', () => {
 
       expect(FakeAudioContext.instances.at(-1)?.resume).toHaveBeenCalledOnce();
       expect(media.muted).toBe(false);
-
-      await nextEvent(media, 'volumechange');
-
       expect(media.engine?.muted).toBe(false);
+      expect(onVolumeChange).toHaveBeenCalledOnce();
+
+      await flush();
+
       expect(onVolumeChange).toHaveBeenCalledOnce();
     });
 
@@ -1234,7 +1237,7 @@ describe('OpenMoqAdapter', () => {
       await flush();
 
       expect(media.muted).toBe(false);
-      expect(onVolumeChange).toHaveBeenCalledOnce();
+      expect(onVolumeChange).toHaveBeenCalledTimes(2);
 
       const mute = vi.spyOn(media.engine!, 'mute');
 
@@ -1244,7 +1247,7 @@ describe('OpenMoqAdapter', () => {
       expect(media.muted).toBe(true);
     });
 
-    it('reports the mute Playa settles on when an unmute overtakes a later mute', async () => {
+    it('keeps a mute that follows a pending unmute', async () => {
       stubPlaya();
 
       const media = setup();
@@ -1256,11 +1259,11 @@ describe('OpenMoqAdapter', () => {
       media.muted = true;
       await flush();
 
-      expect(media.engine?.muted).toBe(false);
-      expect(media.muted).toBe(false);
+      expect(media.engine?.muted).toBe(true);
+      expect(media.muted).toBe(true);
     });
 
-    it('reports the mute back when audio fails to start on unmute', async () => {
+    it('stays unmuted when audio fails to start on unmute', async () => {
       stubPlaya();
 
       const media = setup();
@@ -1275,8 +1278,8 @@ describe('OpenMoqAdapter', () => {
       media.muted = false;
       await flush();
 
-      expect(media.engine?.muted).toBe(true);
-      expect(media.muted).toBe(true);
+      expect(media.engine?.muted).toBe(false);
+      expect(media.muted).toBe(false);
       expect(onVolumeChange).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith('[openmoq-video] Failed to start audio on unmute.', expect.any(DOMException));
 
@@ -1291,8 +1294,8 @@ describe('OpenMoqAdapter', () => {
       media.muted = true;
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
-      media.addEventListener('volumechange', onVolumeChange);
       media.muted = false;
+      media.addEventListener('volumechange', onVolumeChange);
       media.src = OTHER_URL;
       await nextEvent(media, 'loadstart');
 
@@ -1356,7 +1359,7 @@ describe('OpenMoqAdapter', () => {
       const events = recordEvents(media, ['waiting', ...RECOVERY_EVENTS]);
 
       emit('stall', STALL);
-      emit('unstall', {});
+      emit('unstall', STALL);
 
       expect(media.readyState).toBe(readyState);
       expect(events).toEqual([]);
@@ -1453,7 +1456,7 @@ describe('OpenMoqAdapter', () => {
 
       const events = recordEvents(media, RECOVERY_EVENTS);
 
-      emit('unstall', {});
+      emit('unstall', STALL);
 
       expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
       expect(events).toEqual(RECOVERY_EVENTS);
