@@ -181,6 +181,10 @@ async function startPlaying(
   return { state, currentTime };
 }
 
+function timeRanges(ranges: { length: number; start(index: number): number; end(index: number): number }) {
+  return Array.from({ length: ranges.length }, (_, index) => [ranges.start(index), ranges.end(index)]);
+}
+
 function presentation(renderedAtUs: number): VideoPresentation {
   return { frameTimestampUs: null, timestampDomain: 'unknown', renderedAtUs };
 }
@@ -866,6 +870,212 @@ describe('OpenMoqAdapter', () => {
     });
   });
 
+  describe('seekable', () => {
+    it('is empty before metadata and on demand', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([ON_DEMAND_TRACK]);
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      expect(media.seekable.length).toBe(0);
+
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: false, levels: [], audioTracks: [] });
+
+      expect(media.streamType).toBe('on-demand');
+      expect(media.seekable.length).toBe(0);
+    });
+
+    it('is the live edge alone, moved only by progress', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      expect(timeRanges(media.seekable)).toEqual([[12.5, 12.5]]);
+
+      vi.advanceTimersByTime(1_500);
+
+      expect(timeRanges(media.seekable)).toEqual([[13.5, 13.5]]);
+      expect(media.liveEdgeStart).toBe(14);
+    });
+
+    it.each(['ended', 'source cleared'] as const)('is empty once %s', async (reset) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      if (reset === 'ended') emit('statechange', { state: 'ended' });
+      else media.source = null;
+
+      expect(media.seekable.length).toBe(0);
+    });
+  });
+
+  describe('buffered', () => {
+    it("is the video's buffer on CMAF", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      expect(media.buffered).toBe(media.target?.buffered);
+    });
+
+    it('is empty on LOC', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+
+      expect(media.buffered.length).toBe(0);
+    });
+  });
+
+  describe('currentTime', () => {
+    /**
+     * Playa's jump, only while playing: `seeking` at once, then `seeked` at once on LOC or once the video lands on
+     * CMAF.
+     */
+    function stubJump(emit: ReturnType<typeof stubPlaya>, { lands = true, jumps = true } = {}) {
+      return vi.spyOn(Player.prototype, 'jumpToLive').mockImplementation(function (this: Player) {
+        if (!jumps || this.state !== 'playing') return false;
+
+        emit('seeking', { targetTime: 12_500 });
+
+        if (lands) emit('seeked', { currentTime: 12_500 });
+
+        return true;
+      });
+    }
+
+    it('jumps to live for a seek to the end of seekable, with the seeked of the jump', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(jump).toHaveBeenCalledOnce();
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('is seeking from the jump until the video lands', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubJump(emit, { lands: false });
+      await startPlaying(media, emit);
+      media.currentTime = media.seekable.end(0);
+
+      expect(media.seeking).toBe(true);
+
+      emit('seeked', { currentTime: 20_000 });
+      await nextEvent(media, 'seeked');
+
+      expect(media.seeking).toBe(false);
+    });
+
+    it('jumps for a seek past the end, as for one to it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+
+      await startPlaying(media, emit);
+      media.currentTime = media.seekable.end(0) + 10;
+
+      expect(jump).toHaveBeenCalledOnce();
+    });
+
+    it('settles in place for a seek short of the end', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0) - 0.5;
+      await nextEvent(media, 'seeked');
+
+      expect(jump).not.toHaveBeenCalled();
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(media.currentTime).toBe(12.5);
+    });
+
+    it('settles in place when Playa has nothing newer to jump to', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('restarts the live edge from a LOC jump, whose playback position does not move', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+
+      stubJump(emit);
+      await startPlaying(media, emit, 'canvas');
+      now.mockReturnValue(9_000);
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(media.liveEdgeStart).toBe(12.5);
+    });
+
+    it('keeps the live edge on a CMAF jump', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+
+      stubJump(emit);
+      await startPlaying(media, emit);
+      now.mockReturnValue(9_000);
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(media.liveEdgeStart).toBe(20.5);
+    });
+
+    it('settles in place for a seek to live while paused, without starting playback', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const play = vi.spyOn(Player.prototype, 'play');
+
+      stubJump(emit);
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(play).not.toHaveBeenCalled();
+      expect(media.paused).toBe(true);
+    });
+  });
+
   describe('play', () => {
     beforeEach(() => {
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
@@ -1004,7 +1214,25 @@ describe('OpenMoqAdapter', () => {
       expect(edges).toEqual([13.5, 14.5, 15.5, 16.5, 17.5, 18.5]);
     });
 
-    it.each(['playing', 'ended'] as const)('stops firing progress on %s', async (state) => {
+    it('keeps firing progress once live playback resumes, so seekable follows the edge', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['progress']);
+
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
+      vi.advanceTimersByTime(3_000);
+
+      expect(events).toEqual(['progress', 'progress', 'progress']);
+    });
+
+    it('stops firing progress on ended', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 
       const emit = stubPlaya();
@@ -1015,7 +1243,7 @@ describe('OpenMoqAdapter', () => {
       const events = recordEvents(media, ['progress']);
 
       vi.advanceTimersByTime(1_000);
-      emit('statechange', { state });
+      emit('statechange', { state: 'ended' });
       vi.advanceTimersByTime(3_000);
 
       expect(events).toEqual(['progress']);

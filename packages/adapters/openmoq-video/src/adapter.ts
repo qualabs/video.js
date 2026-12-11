@@ -5,8 +5,11 @@ import {
   type MediaReadyStateValue,
   type MediaStreamType,
   MediaStreamTypes,
+  NO_TIME_RANGES_YET,
+  type TimeRangeLike,
   type Video,
 } from '@videojs/media';
+import { createTimeRange } from '@videojs/media/dom';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { abortable } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
@@ -63,7 +66,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #catalogTrack: CatalogVideoTrack | undefined;
   #liveEdgeAnchor: LiveEdgeAnchor | null = null;
   #stall: Stall | null = null;
-  #pausedProgressInterval: ReturnType<typeof setInterval> | null = null;
+  #seeking = false;
+  #seekableEnd = Number.NaN;
+  #liveProgressInterval: ReturnType<typeof setInterval> | null = null;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
   // Guards async player creation across source changes and attach/detach cycles.
@@ -160,7 +165,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   get seeking(): boolean {
-    return false;
+    return this.#seeking;
   }
 
   get streamType(): MediaStreamType {
@@ -183,6 +188,21 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (!anchor) return this.currentTime;
 
     return anchor.currentTime + (performance.now() - anchor.wallTime) / 1000;
+  }
+
+  // Playa can only jump to live, so the estimated live edge is the only seekable position. It moves only with
+  // `progress`, so a seek to the end the store last read is still a seek to it.
+  get seekable(): TimeRangeLike {
+    const end = this.#seekableEnd;
+
+    return Number.isNaN(end) ? NO_TIME_RANGES_YET : createTimeRange(end, end);
+  }
+
+  // LOC frames go to the canvas, which has no buffer to report.
+  get buffered(): TimeRangeLike {
+    const video = this.#video;
+
+    return video && this.#player?.activeMediaType === 'video' ? video.buffered : NO_TIME_RANGES_YET;
   }
 
   get error(): MediaError | null {
@@ -265,8 +285,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     return (time ?? 0) / 1000;
   }
-  // Seeking is not supported yet. A settled seek is still announced, so callers awaiting `seeked` resume.
-  set currentTime(_value: number) {
+  // Only a seek to the end of `seekable` moves, through Playa's jump to live; any other settles where it is, and is
+  // still announced so callers awaiting `seeked` resume. Playa jumps only while playing, and resumes at live itself.
+  set currentTime(value: number) {
+    if (value >= this.#seekableEnd && this.#player?.jumpToLive()) return;
+
     this.dispatchEvent(new Event('seeking'));
     queueMicrotask(() => this.dispatchEvent(new Event('seeked')));
   }
@@ -329,6 +352,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       player.on('pause', () => this.#onPause()),
       player.on('playing', () => this.#onPlaying()),
       player.on('timeupdate', () => this.#onTimeUpdate(player)),
+      player.on('seeking', () => this.#onSeeking()),
+      player.on('seeked', () => this.#onSeeked(player)),
       player.on('stall', () => this.#onStall(player)),
       player.on('unstall', () => this.#endStall()),
       player.on('volumechange', ({ volume }) => this.#onVolumeChange(volume)),
@@ -361,7 +386,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#catalogTrack = undefined;
     this.#liveEdgeAnchor = null;
     this.#stall = null;
-    this.#stopPausedProgress();
+    this.#seeking = false;
+    this.#seekableEnd = Number.NaN;
+    this.#stopLiveProgress();
 
     if (player) this.#teardown = player.destroy().catch(noop);
 
@@ -434,6 +461,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#catalogTrack = catalogTracks.find((track) => track.name === level?.trackName) ?? catalogTracks[0];
     this.#readyState = MediaReadyState.HAVE_METADATA;
+    this.#seekableEnd = this.liveEdgeStart;
     this.dispatchEvent(new Event('loadedmetadata'));
     this.dispatchEvent(new Event('durationchange'));
     this.dispatchEvent(new Event('streamtypechange'));
@@ -452,11 +480,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#playerState = state;
 
-    if (state !== 'paused') this.#stopPausedProgress();
+    if (state !== 'playing' && state !== 'paused') this.#stopLiveProgress();
 
     if (state !== 'ended') return;
 
     this.#stall = null;
+    this.#seekableEnd = Number.NaN;
     this.dispatchEvent(new Event('timeupdate'));
 
     if (previous === 'playing') this.dispatchEvent(new Event('pause'));
@@ -502,21 +531,47 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #onPause(): void {
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('pause'));
-
-    if (this.streamType === MediaStreamTypes.LIVE) this.#startPausedProgress();
+    this.#startLiveProgress();
   }
 
-  // The store re-reads `liveEdgeStart` only on events, and nothing fires while paused, so the edge would look frozen.
-  #startPausedProgress(): void {
-    this.#stopPausedProgress();
-    this.#pausedProgressInterval = setInterval(() => this.dispatchEvent(new Event('progress')), 1_000);
+  // The store re-reads `seekable`, and while paused `liveEdgeStart`, only on events, so a live stream fires `progress`
+  // as its edge moves, as a media element does while it loads.
+  #startLiveProgress(): void {
+    if (this.streamType !== MediaStreamTypes.LIVE || this.#liveProgressInterval !== null) return;
+
+    this.#liveProgressInterval = setInterval(() => {
+      this.#seekableEnd = this.liveEdgeStart;
+      this.dispatchEvent(new Event('progress'));
+    }, 1_000);
   }
 
-  #stopPausedProgress(): void {
-    if (this.#pausedProgressInterval === null) return;
+  #stopLiveProgress(): void {
+    if (this.#liveProgressInterval === null) return;
 
-    clearInterval(this.#pausedProgressInterval);
-    this.#pausedProgressInterval = null;
+    clearInterval(this.#liveProgressInterval);
+    this.#liveProgressInterval = null;
+  }
+
+  #onSeeking(): void {
+    this.#seeking = true;
+    this.dispatchEvent(new Event('seeking'));
+  }
+
+  // Playa can announce a jump within `jumpToLive()`, before the caller listens for `seeked`. A LOC jump leaves
+  // `currentTime` where it was and fires no `playing`, so the edge restarts from it here.
+  #onSeeked(player: Player): void {
+    queueMicrotask(() => {
+      if (player !== this.#player) return;
+
+      if (player.activeMediaType === 'canvas') this.#anchorLiveEdge();
+
+      this.#seeking = false;
+      this.dispatchEvent(new Event('seeked'));
+    });
+  }
+
+  #anchorLiveEdge(): void {
+    this.#liveEdgeAnchor = { currentTime: this.currentTime, wallTime: performance.now() };
   }
 
   // Playa reports its first rendered frame, which the MSE path presents before `play()`. Starting after it is announced
@@ -573,10 +628,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   #dispatchPlaying(): void {
     // Playa resumes LOC at live, but its LOC play time counts only time played, so the edge is re-anchored.
-    if (!this.#liveEdgeAnchor || this.#player?.activeMediaType === 'canvas') {
-      this.#liveEdgeAnchor = { currentTime: this.currentTime, wallTime: performance.now() };
-    }
+    if (!this.#liveEdgeAnchor || this.#player?.activeMediaType === 'canvas') this.#anchorLiveEdge();
 
+    this.#startLiveProgress();
     this.dispatchEvent(new Event('playing'));
   }
 }
