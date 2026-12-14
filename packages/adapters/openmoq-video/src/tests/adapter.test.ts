@@ -645,6 +645,7 @@ describe('OpenMoqAdapter', () => {
       ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
       ['CATALOG_LOAD_FAILED', PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
       ['ALL_TRACKS_REFUSED', PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['SEEK_FAILED', PlayerErrorCode.SEEK_FAILED, MediaError.MEDIA_ERR_CUSTOM],
       ['SELECTION_FAILED', PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
     ])('reports a fatal %s as MediaError code %i', async (_name, playaErrorCode, code) => {
       const emit = stubPlaya();
