@@ -1,4 +1,11 @@
-import { type Level, Player, PlayerErrorCode, type PlayerOptions, type PlayerState } from '@openmoq/playa';
+import {
+  type Level,
+  Player,
+  PlayerErrorCode,
+  type PlayerErrorCodeValue,
+  type PlayerOptions,
+  type PlayerState,
+} from '@openmoq/playa';
 import {
   MediaError,
   MediaReadyState,
@@ -14,31 +21,31 @@ import { isUndefined } from '@videojs/utils/predicate';
 
 import { OpenMoqMediaTracksMixin } from './media-tracks';
 
-const playaErrorCodeToMediaErrorCode = new Map<number, number>([
-  [PlayerErrorCode.CONTROL_STREAM_LOST, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.DATA_STREAM_RESET, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.DATAGRAM_DECODE_ERROR, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.CONNECTION_LOST, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.REQUEST_UPDATE_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.MEDIA_STARVED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.REQUEST_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.VIDEO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.AUDIO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.MEDIA_ELEMENT_WEDGED, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.CODEC_UNSUPPORTED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CATALOG_PARSE_ERROR, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CATALOG_DELTA_ERROR, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CMAF_INIT_INVALID, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.CMAF_INIT_TIMEOUT, MediaError.MEDIA_ERR_DECODE],
-  [PlayerErrorCode.CATALOG_WAIT_TIMEOUT, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.SEEK_FAILED, MediaError.MEDIA_ERR_CUSTOM],
-  [PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
-  [PlayerErrorCode.SUBSCRIPTION_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
-  [PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
-]);
+const playaErrorCodeToMediaErrorCode: Record<number, number> = {
+  [PlayerErrorCode.CONTROL_STREAM_LOST]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.DATA_STREAM_RESET]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.DATAGRAM_DECODE_ERROR]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.CONNECTION_LOST]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.REQUEST_UPDATE_FAILED]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.MEDIA_STARVED]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.REQUEST_FAILED]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.VIDEO_DECODE_ERROR]: MediaError.MEDIA_ERR_DECODE,
+  [PlayerErrorCode.AUDIO_DECODE_ERROR]: MediaError.MEDIA_ERR_DECODE,
+  [PlayerErrorCode.MEDIA_ELEMENT_WEDGED]: MediaError.MEDIA_ERR_DECODE,
+  [PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE]: MediaError.MEDIA_ERR_DECODE,
+  [PlayerErrorCode.CODEC_UNSUPPORTED]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.CATALOG_PARSE_ERROR]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.CATALOG_DELTA_ERROR]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.CMAF_INIT_INVALID]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.CMAF_INIT_TIMEOUT]: MediaError.MEDIA_ERR_DECODE,
+  [PlayerErrorCode.CATALOG_WAIT_TIMEOUT]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.CATALOG_LOAD_FAILED]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.SEEK_FAILED]: MediaError.MEDIA_ERR_CUSTOM,
+  [PlayerErrorCode.LOAD_FAILED]: MediaError.MEDIA_ERR_NETWORK,
+  [PlayerErrorCode.SUBSCRIPTION_REFUSED]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.ALL_TRACKS_REFUSED]: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+  [PlayerErrorCode.SELECTION_FAILED]: MediaError.MEDIA_ERR_CUSTOM,
+} satisfies Record<PlayerErrorCodeValue, number>;
 
 /**
  * Connection fields for one broadcast, passed to the Playa `Player` as-is.
@@ -505,7 +512,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     if (__DEV__) console.warn(`[openmoq-video] Playa failed with error 0x${code.toString(16)}: ${message}`);
 
-    const mediaErrorCode = playaErrorCodeToMediaErrorCode.get(code) ?? MediaError.MEDIA_ERR_CUSTOM;
+    const mediaErrorCode = playaErrorCodeToMediaErrorCode[code] ?? MediaError.MEDIA_ERR_CUSTOM;
     const useCanonicalMessage = mediaErrorCode !== MediaError.MEDIA_ERR_CUSTOM;
     const error = new MediaError(useCanonicalMessage ? undefined : message, mediaErrorCode, true);
 
