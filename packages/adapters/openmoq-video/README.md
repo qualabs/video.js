@@ -39,10 +39,10 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 
 ## Errors
 
-A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection or a
-failed media subscription is a network error (2), a decoder failure is a decode error (3), and a catalog that fails to
-load or parse, or a relay that refuses the stream, is source not supported (4). Any other fatal code, such as a failed
-seek, is a custom error (100) with Playa's message; the adapter never seeks, so Playa does not report one today.
+A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection, a
+failed media subscription or a failed seek is a network error (2), a decoder failure is a decode error (3), and a
+catalog that fails to load or parse, or a relay that refuses the stream, is source not supported (4). Any other fatal
+code is a custom error (100) with Playa's message. The adapter never seeks, so Playa does not report a failed seek today.
 Playa's code and message stay in `error.data` as `playaErrorCode` and `message`. A recoverable Playa error leaves
 `error` unset.
 
