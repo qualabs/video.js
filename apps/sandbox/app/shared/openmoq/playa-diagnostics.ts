@@ -2,7 +2,16 @@ import { isNil, isUndefined } from '@videojs/utils/predicate';
 
 import type { PlayaDebugRow } from './playa-catalog-view';
 import type { PlayaCatalog, PlayaStatsState } from './playa-stats';
-import type { PlayaInfo, PlayaSession } from './playa-summary';
+import type { PlayaCatalogTrack, PlayaInfo, PlayaSession, PlayaStatsSample } from './playa-summary';
+
+export interface PlayaMediaStats {
+  bytesLoaded: number | undefined;
+  bandwidthEstimate: number | undefined;
+  liveLatency: number | undefined;
+  targetLiveLatency: number | undefined;
+  decodedFrames: number | undefined;
+  droppedFrames: number | undefined;
+}
 
 export function toPlayaDiagnostics({
   playaInfo,
@@ -53,6 +62,25 @@ export function toPlayaDiagnostics({
   return rows;
 }
 
+export function toPlayaMediaStats({
+  playaStats,
+  playaCatalog,
+}: Pick<PlayaStatsState, 'playaStats' | 'playaCatalog'>): PlayaMediaStats {
+  const { latest, history } = playaStats;
+  const [previous, current] = history.slice(-2);
+  const captureAgeMs = latest?.captureTimestampAgeMs;
+  const targetLatencyMs = findVideoTrack(playaCatalog)?.targetLatency;
+
+  return {
+    bytesLoaded: latest?.bytesReceived,
+    bandwidthEstimate: previous && current ? estimateBandwidth(previous, current) : undefined,
+    liveLatency: isUndefined(captureAgeMs) ? undefined : captureAgeMs / 1000,
+    targetLiveLatency: isUndefined(targetLatencyMs) ? undefined : targetLatencyMs / 1000,
+    decodedFrames: latest?.totalVideoFrames ?? latest?.framesDecoded,
+    droppedFrames: latest?.droppedVideoFrames,
+  };
+}
+
 function formatRelay(url: string): string {
   if (!URL.canParse(url)) return url;
 
@@ -99,4 +127,21 @@ function formatCatalog(tracks: PlayaCatalog['tracks']): string {
   const byRole = [...roles].map(([role, total]) => `${total} ${role}`).join(', ');
 
   return byRole ? `${count} (${byRole})` : count;
+}
+
+function findVideoTrack(catalog: PlayaCatalog | null): PlayaCatalogTrack | undefined {
+  if (!catalog) return undefined;
+
+  const subscription = catalog.subscriptions.find(
+    ({ status, mediaType }) => status === 'subscribed' && mediaType === 'video'
+  );
+
+  return subscription && catalog.tracks.find(({ name }) => name === subscription.trackName);
+}
+
+function estimateBandwidth(previous: PlayaStatsSample, current: PlayaStatsSample): number | undefined {
+  const bits = (current.bytesReceived - previous.bytesReceived) * 8;
+  const seconds = (current.sessionAgeMs - previous.sessionAgeMs) / 1000;
+
+  return seconds > 0 && bits >= 0 ? bits / seconds : undefined;
 }

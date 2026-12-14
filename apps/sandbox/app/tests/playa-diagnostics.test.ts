@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { toPlayaDiagnostics } from '../shared/openmoq/playa-diagnostics';
+import { toPlayaDiagnostics, toPlayaMediaStats } from '../shared/openmoq/playa-diagnostics';
 import type { PlayaCatalog, PlayaStatsState } from '../shared/openmoq/playa-stats';
-import type { PlayaInfo, PlayaSession } from '../shared/openmoq/playa-summary';
+import type { PlayaInfo, PlayaSession, PlayaStatsSample } from '../shared/openmoq/playa-summary';
 import { SUPPORT, URL } from './playa-fakes';
 
 const NO_SESSION: PlayaSession = { url: null, namespace: null, draft: null, transport: null, state: null, close: null };
@@ -148,5 +148,85 @@ describe('toPlayaDiagnostics', () => {
     const rows = toPlayaDiagnostics(STATE);
 
     expect(structuredClone(rows)).toStrictEqual(rows);
+  });
+});
+
+const SAMPLE: PlayaStatsSample = {
+  sessionAgeMs: 10_000,
+  stallCount: 0,
+  totalStallDurationMs: 0,
+  gapCount: 0,
+  gapsReceived: 0,
+  gapJumpCount: 0,
+  recoveryActionCount: 0,
+  objectsReceived: 300,
+  bytesReceived: 1_000_000,
+};
+
+function withSamples(...history: PlayaStatsSample[]) {
+  return { playaStats: { latest: history.at(-1) ?? null, history }, playaCatalog: CATALOG };
+}
+
+describe('toPlayaMediaStats', () => {
+  it('knows nothing before the first sample', () => {
+    expect(toPlayaMediaStats({ playaStats: { latest: null, history: [] }, playaCatalog: null })).toStrictEqual({
+      bytesLoaded: undefined,
+      bandwidthEstimate: undefined,
+      liveLatency: undefined,
+      targetLiveLatency: undefined,
+      decodedFrames: undefined,
+      droppedFrames: undefined,
+    });
+  });
+
+  it('estimates the bandwidth from the last two samples, in bits per second', () => {
+    const stats = toPlayaMediaStats(
+      withSamples(
+        { ...SAMPLE, sessionAgeMs: 8_000, bytesReceived: 0 },
+        { ...SAMPLE, sessionAgeMs: 9_000, bytesReceived: 500_000 },
+        { ...SAMPLE, sessionAgeMs: 11_000, bytesReceived: 1_000_000 }
+      )
+    );
+
+    expect(stats).toMatchObject({ bytesLoaded: 1_000_000, bandwidthEstimate: 2_000_000 });
+  });
+
+  it.each([
+    ['a single sample', [SAMPLE]],
+    ['samples with no time between them', [SAMPLE, { ...SAMPLE, bytesReceived: 2_000_000 }]],
+    ['a byte count that went back', [SAMPLE, { ...SAMPLE, sessionAgeMs: 11_000, bytesReceived: 0 }]],
+  ])('has no bandwidth from %s', (_, history) => {
+    expect(toPlayaMediaStats(withSamples(...history)).bandwidthEstimate).toBeUndefined();
+  });
+
+  it('reads the capture age as the live latency, and the video track target latency, in seconds', () => {
+    const playaCatalog: PlayaCatalog = {
+      ...CATALOG,
+      tracks: CATALOG.tracks.map((track) => ({ ...track, targetLatency: track.name === 'video-1080' ? 1_500 : 500 })),
+    };
+    const stats = toPlayaMediaStats({
+      ...withSamples({ ...SAMPLE, captureTimestampAgeMs: 2_250 }),
+      playaCatalog,
+    });
+
+    expect(stats).toMatchObject({ liveLatency: 2.25, targetLiveLatency: 1.5 });
+  });
+
+  it('has no target latency without an active video track', () => {
+    const playaCatalog: PlayaCatalog = {
+      ...CATALOG,
+      tracks: CATALOG.tracks.map((track) => ({ ...track, targetLatency: 1_500 })),
+      subscriptions: CATALOG.subscriptions.filter(({ mediaType }) => mediaType === 'audio'),
+    };
+
+    expect(toPlayaMediaStats({ ...withSamples(SAMPLE), playaCatalog }).targetLiveLatency).toBeUndefined();
+  });
+
+  it('counts frames from the <video> on CMAF and from Playa on LOC', () => {
+    const cmaf = toPlayaMediaStats(withSamples({ ...SAMPLE, totalVideoFrames: 290, droppedVideoFrames: 3 }));
+    const loc = toPlayaMediaStats(withSamples({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 }));
+
+    expect(cmaf).toMatchObject({ decodedFrames: 290, droppedFrames: 3 });
+    expect(loc).toMatchObject({ decodedFrames: 300, droppedFrames: undefined });
   });
 });
