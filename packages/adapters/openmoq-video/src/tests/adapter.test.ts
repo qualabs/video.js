@@ -1,5 +1,6 @@
 import { type Level, Player, type PlayerEventMap, type PlayerOptions, type VideoPresentation } from '@openmoq/playa';
 import { isMediaVolumeCapable, MediaError, MediaReadyState } from '@videojs/media';
+import { createTimeRange } from '@videojs/media/dom';
 import { createPublicPromise, noop, type PublicPromise } from '@videojs/utils/function';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -922,13 +923,18 @@ describe('OpenMoqAdapter', () => {
   });
 
   describe('buffered', () => {
-    it("is the video's buffer on CMAF", async () => {
+    it("is the video's buffer on CMAF, moved onto Playa's time", async () => {
       const emit = stubPlaya();
       const media = setup();
 
       await startPlaying(media, emit);
 
-      expect(media.buffered).toBe(media.target?.buffered);
+      const video = media.target!;
+
+      vi.spyOn(video, 'currentTime', 'get').mockReturnValue(2.5);
+      vi.spyOn(video, 'buffered', 'get').mockReturnValue(createTimeRange(1, 4));
+
+      expect(timeRanges(media.buffered)).toEqual([[11, 14]]);
     });
 
     it('is empty on LOC', async () => {

@@ -198,11 +198,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return Number.isNaN(end) ? NO_TIME_RANGES_YET : createTimeRange(end, end);
   }
 
-  // LOC frames go to the canvas, which has no buffer to report.
+  // LOC frames go to the canvas, which has no buffer to report. The video's buffer is moved onto Playa's time.
   get buffered(): TimeRangeLike {
     const video = this.#video;
+    if (!video || this.#player?.activeMediaType !== 'video') return NO_TIME_RANGES_YET;
 
-    return video && this.#player?.activeMediaType === 'video' ? video.buffered : NO_TIME_RANGES_YET;
+    return shiftTimeRanges(video.buffered, this.currentTime - video.currentTime);
   }
 
   get error(): MediaError | null {
@@ -278,7 +279,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     }
   }
 
-  // CMAF: <video>.currentTime; LOC: elapsed playback time, held through a stall.
+  // CMAF: <video>.currentTime, placed on the catalog's media timeline when it has one; LOC: elapsed playback time, held through a stall.
   get currentTime(): number {
     const stall = this.#stall;
     const time = stall?.onCanvas ? stall.currentTime : this.#player?.currentTime;
@@ -678,6 +679,14 @@ function hasResumed(player: Player, stall: Stall): boolean {
   const renderedAtUs = player.videoPresentation?.renderedAtUs;
 
   return !isUndefined(renderedAtUs) && renderedAtUs !== stall.renderedAtUs;
+}
+
+function shiftTimeRanges(ranges: TimeRangeLike, offset: number): TimeRangeLike {
+  return {
+    length: ranges.length,
+    start: (index) => ranges.start(index) + offset,
+    end: (index) => ranges.end(index) + offset,
+  };
 }
 
 // Playa draws each frame scaled to the canvas bitmap and never resizes it. Assigning a dimension clears the bitmap,
