@@ -177,24 +177,10 @@ describe('toPlayaMediaStats', () => {
     });
   });
 
-  it('estimates the bandwidth from the last two samples, in bits per second', () => {
-    const stats = toPlayaMediaStats(
-      withSamples(
-        { ...SAMPLE, sessionAgeMs: 8_000, bytesReceived: 0 },
-        { ...SAMPLE, sessionAgeMs: 9_000, bytesReceived: 500_000 },
-        { ...SAMPLE, sessionAgeMs: 11_000, bytesReceived: 1_000_000 }
-      )
-    );
+  it('reads the bytes received as the bytes loaded, with no bandwidth estimate across samples', () => {
+    const stats = toPlayaMediaStats(withSamples({ ...SAMPLE, sessionAgeMs: 9_000, bytesReceived: 500_000 }, SAMPLE));
 
-    expect(stats).toMatchObject({ bytesLoaded: 1_000_000, bandwidthEstimate: 2_000_000 });
-  });
-
-  it.each([
-    ['a single sample', [SAMPLE]],
-    ['samples with no time between them', [SAMPLE, { ...SAMPLE, bytesReceived: 2_000_000 }]],
-    ['a byte count that went back', [SAMPLE, { ...SAMPLE, sessionAgeMs: 11_000, bytesReceived: 0 }]],
-  ])('has no bandwidth from %s', (_, history) => {
-    expect(toPlayaMediaStats(withSamples(...history)).bandwidthEstimate).toBeUndefined();
+    expect(stats).toMatchObject({ bytesLoaded: 1_000_000, bandwidthEstimate: undefined });
   });
 
   it('reads the capture age as the live latency, and the video track target latency, in seconds', () => {

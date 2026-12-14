@@ -2,7 +2,7 @@ import { isNil, isUndefined } from '@videojs/utils/predicate';
 
 import type { PlayaDebugRow } from './playa-catalog-view';
 import type { PlayaCatalog, PlayaStatsState } from './playa-stats';
-import type { PlayaCatalogTrack, PlayaInfo, PlayaSession, PlayaStatsSample } from './playa-summary';
+import type { PlayaCatalogTrack, PlayaInfo, PlayaSession } from './playa-summary';
 
 export interface PlayaMediaStats {
   bytesLoaded: number | undefined;
@@ -64,14 +64,13 @@ export function toPlayaMediaStats({
   playaStats,
   playaCatalog,
 }: Pick<PlayaStatsState, 'playaStats' | 'playaCatalog'>): PlayaMediaStats {
-  const { latest, history } = playaStats;
-  const [previous, current] = history.slice(-2);
+  const { latest } = playaStats;
   const captureAgeMs = latest?.captureTimestampAgeMs;
   const targetLatencyMs = findVideoTrack(playaCatalog)?.targetLatency;
 
   return {
     bytesLoaded: latest?.bytesReceived,
-    bandwidthEstimate: previous && current ? estimateBandwidth(previous, current) : undefined,
+    bandwidthEstimate: undefined,
     liveLatency: isUndefined(captureAgeMs) ? undefined : captureAgeMs / 1000,
     targetLiveLatency: isUndefined(targetLatencyMs) ? undefined : targetLatencyMs / 1000,
   };
@@ -133,11 +132,4 @@ function findVideoTrack(catalog: PlayaCatalog | null): PlayaCatalogTrack | undef
   );
 
   return subscription && catalog.tracks.find(({ name }) => name === subscription.trackName);
-}
-
-function estimateBandwidth(previous: PlayaStatsSample, current: PlayaStatsSample): number | undefined {
-  const bits = (current.bytesReceived - previous.bytesReceived) * 8;
-  const seconds = (current.sessionAgeMs - previous.sessionAgeMs) / 1000;
-
-  return seconds > 0 && bits >= 0 ? bits / seconds : undefined;
 }
