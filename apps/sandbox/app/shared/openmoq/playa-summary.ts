@@ -211,7 +211,7 @@ export function toPlayaStatsSample(
       totalVideoFrames: videoPlaybackQuality.totalVideoFrames,
       droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
     }),
-    // On CMAF the `<video>` decodes, so Playa's own frame counts describe LOC only; CMAF has `videoPlaybackQuality`.
+    // On MSE the `<video>` decodes, so Playa's frame counts describe WebCodecs only; MSE has `videoPlaybackQuality`.
     // Playa 0.7.0 reports buffer depths and `framesDropped` as fixed zeros; the stats report (#41) brings them back.
     ...(activeMediaType === 'canvas' && {
       framesDecoded: stats.framesDecoded,

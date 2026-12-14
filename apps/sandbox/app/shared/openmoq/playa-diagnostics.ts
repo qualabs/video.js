@@ -102,9 +102,9 @@ function withError(value: string, code: number | string | undefined, reason: str
 function formatPlaya({ version, activeMediaType }: PlayaInfo): string {
   switch (activeMediaType) {
     case 'video':
-      return `${version} · CMAF (<video>)`;
+      return `${version} · MSE (<video>)`;
     case 'canvas':
-      return `${version} · LOC (<canvas>)`;
+      return `${version} · WebCodecs (<canvas>)`;
     default:
       return version;
   }

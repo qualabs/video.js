@@ -252,13 +252,13 @@ describe('toPlayaSession', () => {
 });
 
 describe('toPlayaStatsSample', () => {
-  it('keeps the frame counts on LOC', () => {
+  it('keeps the frame counts on the WebCodecs path', () => {
     const sample = toPlayaStatsSample({ ...STATS, videoPlaybackQuality: null }, 'canvas');
 
     expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 });
   });
 
-  it('takes the frame totals of the <video> on CMAF, under their own names', () => {
+  it('takes the frame totals of the <video> on the MSE path, under their own names', () => {
     const sample = toPlayaStatsSample(STATS, 'video');
 
     expect(sample).toEqual({ ...SAMPLE, totalVideoFrames: 290, droppedVideoFrames: 3 });

@@ -53,14 +53,14 @@ describe('toPlayaDiagnostics', () => {
     expect(toPlayaDiagnostics({ playaInfo: null, playaSession: NO_SESSION, playaCatalog: null })).toEqual([]);
   });
 
-  it('describes an established CMAF session, with only the relay and namespace to copy', () => {
+  it('describes an established session on the MSE path, with only the relay and namespace to copy', () => {
     expect(toPlayaDiagnostics(STATE)).toStrictEqual([
       { id: 'relay', label: 'Relay', value: 'https://relay.example/moq', copy: true },
       { id: 'namespace', label: 'Namespace', value: 'live', copy: true },
       { id: 'draft', label: 'Draft', value: 'draft-16' },
       { id: 'transport', label: 'Transport', value: 'webtransport · moqt-16' },
       { id: 'session', label: 'Session', value: 'established' },
-      { id: 'playa', label: 'Playa', value: '0.7.0 · CMAF (<video>)' },
+      { id: 'playa', label: 'Playa', value: '0.7.0 · MSE (<video>)' },
       { id: 'player', label: 'Player', value: 'playing · HAVE_MEDIA' },
       { id: 'support', label: 'Support', value: 'webtransport · webcodecs' },
       { id: 'catalog', label: 'Catalog', value: '3 tracks (2 video, 1 audio)' },
@@ -102,9 +102,9 @@ describe('toPlayaDiagnostics', () => {
   });
 
   it.each([
-    ['canvas', '0.7.0 · LOC (<canvas>)'],
+    ['canvas', '0.7.0 · WebCodecs (<canvas>)'],
     [null, '0.7.0'],
-  ] as const)('names the mode on %s', (activeMediaType, value) => {
+  ] as const)('names the render path on %s', (activeMediaType, value) => {
     expect(valueOf({ playaInfo: { ...INFO, activeMediaType } }, 'playa')).toBe(value);
   });
 
