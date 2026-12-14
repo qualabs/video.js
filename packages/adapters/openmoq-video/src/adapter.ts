@@ -376,6 +376,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const player = this.#player;
     const streamTypeKnown = this.streamType !== MediaStreamTypes.UNKNOWN;
     const targetLiveWindow = this.targetLiveWindow;
+    const hadSeekable = !Number.isNaN(this.#seekableEnd);
 
     for (const unsubscribe of this.#unsubscribes) unsubscribe();
 
@@ -400,6 +401,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       this.#canvas.width = 0;
       this.#canvas.height = 0;
     }
+
+    if (hadSeekable) this.dispatchEvent(new Event('progress'));
 
     if (!streamTypeKnown) return;
 
@@ -486,6 +489,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#stall = null;
     this.#seekableEnd = Number.NaN;
+    this.dispatchEvent(new Event('progress'));
     this.dispatchEvent(new Event('timeupdate'));
 
     if (previous === 'playing') this.dispatchEvent(new Event('pause'));

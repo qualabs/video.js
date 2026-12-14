@@ -904,16 +904,20 @@ describe('OpenMoqAdapter', () => {
       expect(media.liveEdgeStart).toBe(14);
     });
 
-    it.each(['ended', 'source cleared'] as const)('is empty once %s', async (reset) => {
+    it.each(['ended', 'source cleared', 'detached'] as const)('is empty once %s, with a progress', async (reset) => {
       const emit = stubPlaya();
       const media = setup();
 
       await startPlaying(media, emit);
 
+      const events = recordEvents(media, ['progress']);
+
       if (reset === 'ended') emit('statechange', { state: 'ended' });
-      else media.source = null;
+      else if (reset === 'source cleared') media.source = null;
+      else media.detach();
 
       expect(media.seekable.length).toBe(0);
+      expect(events).toEqual(['progress']);
     });
   });
 
@@ -1239,14 +1243,13 @@ describe('OpenMoqAdapter', () => {
       const media = setup();
 
       await playThenPause(media, emit);
+      emit('statechange', { state: 'ended' });
 
       const events = recordEvents(media, ['progress']);
 
-      vi.advanceTimersByTime(1_000);
-      emit('statechange', { state: 'ended' });
       vi.advanceTimersByTime(3_000);
 
-      expect(events).toEqual(['progress']);
+      expect(events).toEqual([]);
     });
 
     it('stops firing progress when the source is cleared', async () => {
@@ -1256,10 +1259,10 @@ describe('OpenMoqAdapter', () => {
       const media = setup();
 
       await playThenPause(media, emit);
+      media.source = null;
 
       const events = recordEvents(media, ['progress']);
 
-      media.source = null;
       vi.advanceTimersByTime(3_000);
 
       expect(events).toEqual([]);
