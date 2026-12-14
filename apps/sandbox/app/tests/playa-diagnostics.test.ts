@@ -174,8 +174,6 @@ describe('toPlayaMediaStats', () => {
       bandwidthEstimate: undefined,
       liveLatency: undefined,
       targetLiveLatency: undefined,
-      decodedFrames: undefined,
-      droppedFrames: undefined,
     });
   });
 
@@ -220,13 +218,5 @@ describe('toPlayaMediaStats', () => {
     };
 
     expect(toPlayaMediaStats({ ...withSamples(SAMPLE), playaCatalog }).targetLiveLatency).toBeUndefined();
-  });
-
-  it('counts frames from the <video> on CMAF and from Playa on LOC', () => {
-    const cmaf = toPlayaMediaStats(withSamples({ ...SAMPLE, totalVideoFrames: 290, droppedVideoFrames: 3 }));
-    const loc = toPlayaMediaStats(withSamples({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 }));
-
-    expect(cmaf).toMatchObject({ decodedFrames: 290, droppedFrames: 3 });
-    expect(loc).toMatchObject({ decodedFrames: 300, droppedFrames: undefined });
   });
 });

@@ -9,8 +9,6 @@ export interface PlayaMediaStats {
   bandwidthEstimate: number | undefined;
   liveLatency: number | undefined;
   targetLiveLatency: number | undefined;
-  decodedFrames: number | undefined;
-  droppedFrames: number | undefined;
 }
 
 export function toPlayaDiagnostics({
@@ -76,8 +74,6 @@ export function toPlayaMediaStats({
     bandwidthEstimate: previous && current ? estimateBandwidth(previous, current) : undefined,
     liveLatency: isUndefined(captureAgeMs) ? undefined : captureAgeMs / 1000,
     targetLiveLatency: isUndefined(targetLatencyMs) ? undefined : targetLatencyMs / 1000,
-    decodedFrames: latest?.totalVideoFrames ?? latest?.framesDecoded,
-    droppedFrames: latest?.droppedVideoFrames,
   };
 }
 
