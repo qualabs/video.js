@@ -1,4 +1,10 @@
-import type { PlayerDiagnosticSubscription, PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
+import type {
+  PlayerDiagnosticConnection,
+  PlayerDiagnosticSubscription,
+  PlayerEventMap,
+  PlayerStats,
+  SupportReport,
+} from '@openmoq/player';
 import type { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
@@ -65,7 +71,9 @@ export interface PlayaSessionClose {
 
 export interface PlayaSession {
   url: string | null;
+  namespace: string | null;
   draft: number | null;
+  transport: PlayerDiagnosticConnection['connection']['transportInfo'];
   state: 'connecting' | 'established' | 'closed' | null;
   close: PlayaSessionClose | null;
 }
@@ -165,7 +173,7 @@ export function toPlayaFailedSubscription(event: SubscribeFailedEvent): PlayaSub
 export function toPlayaSession(session: PlayaSession, event: SessionEvent): PlayaSession {
   switch (event.type) {
     case 'session_connecting':
-      return { url: event.url, draft: null, state: 'connecting', close: null };
+      return { ...session, url: event.url, draft: null, transport: null, state: 'connecting', close: null };
     case 'session_established':
       return { ...session, state: 'established' };
     case 'session_closed':
