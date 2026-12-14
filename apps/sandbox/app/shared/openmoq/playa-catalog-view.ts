@@ -10,6 +10,7 @@ export interface PlayaDebugRow {
   id: string;
   label: string;
   value: string;
+  copy?: boolean | undefined;
 }
 
 export interface PlayaDebugTable {

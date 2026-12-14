@@ -67,6 +67,7 @@ class TestEmitter {
 /** Stands for the engine's `MoqtConnection`, which a store must never hold. */
 class TestConnection {
   draftVersion = 16;
+  transportInfo = { kind: 'webtransport', protocol: 'moqt-16' };
 
   close(): void {
     this.draftVersion = 0;
@@ -115,6 +116,7 @@ export class TestMedia extends EventTarget {
   static readonly engineName = OpenMoqAdapter.engineName;
 
   engine: TestPlaya | null = null;
+  source = { url: URL, namespace: 'live' };
 
   /** Mirrors the adapter's source change: `emptied` with no engine, then `loadstart` with the new one. */
   replace(engine: TestPlaya | null): void {
