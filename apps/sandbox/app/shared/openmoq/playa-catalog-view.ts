@@ -6,7 +6,6 @@ import type { PlayaCatalogTrack, PlayaSubscription } from './playa-summary';
 const NONE = '—';
 const UNKNOWN = 'Unknown';
 
-/** The shape of `MediaDiagnostic` on videojs/video.js#9985, so its stats panel can list these rows. */
 export interface PlayaDebugRow {
   id: string;
   label: string;
