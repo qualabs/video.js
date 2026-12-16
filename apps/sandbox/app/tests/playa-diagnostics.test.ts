@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { toPlayaDiagnostics, toPlayaFigureDiagnostics, toPlayaMediaStats } from '../shared/openmoq/playa-diagnostics';
+import { toPlayaDiagnostics, toPlayaFigureDiagnostics } from '../shared/openmoq/playa-diagnostics';
 import type { PlayaCatalog, PlayaStatsState } from '../shared/openmoq/playa-stats';
 import type { PlayaInfo, PlayaSession, PlayaStatsSample } from '../shared/openmoq/playa-summary';
 import { SUPPORT, URL } from './playa-fakes';
@@ -167,46 +167,6 @@ function withSamples(...history: PlayaStatsSample[]) {
   return { playaStats: { latest: history.at(-1) ?? null, history }, playaCatalog: CATALOG };
 }
 
-describe('toPlayaMediaStats', () => {
-  it('knows nothing before the first sample', () => {
-    expect(toPlayaMediaStats({ playaStats: { latest: null, history: [] }, playaCatalog: null })).toStrictEqual({
-      bytesLoaded: undefined,
-      bandwidthEstimate: undefined,
-      liveLatency: undefined,
-      targetLiveLatency: undefined,
-    });
-  });
-
-  it('reads the bytes received as the bytes loaded, with no bandwidth estimate across samples', () => {
-    const stats = toPlayaMediaStats(withSamples({ ...SAMPLE, sessionAgeMs: 9_000, bytesReceived: 500_000 }, SAMPLE));
-
-    expect(stats).toMatchObject({ bytesLoaded: 1_000_000, bandwidthEstimate: undefined });
-  });
-
-  it('reads the capture age as the live latency, and the video track target latency, in seconds', () => {
-    const playaCatalog: PlayaCatalog = {
-      ...CATALOG,
-      tracks: CATALOG.tracks.map((track) => ({ ...track, targetLatency: track.name === 'video-1080' ? 1_500 : 500 })),
-    };
-    const stats = toPlayaMediaStats({
-      ...withSamples({ ...SAMPLE, captureTimestampAgeMs: 2_250 }),
-      playaCatalog,
-    });
-
-    expect(stats).toMatchObject({ liveLatency: 2.25, targetLiveLatency: 1.5 });
-  });
-
-  it('has no target latency without an active video track', () => {
-    const playaCatalog: PlayaCatalog = {
-      ...CATALOG,
-      tracks: CATALOG.tracks.map((track) => ({ ...track, targetLatency: 1_500 })),
-      subscriptions: CATALOG.subscriptions.filter(({ mediaType }) => mediaType === 'audio'),
-    };
-
-    expect(toPlayaMediaStats({ ...withSamples(SAMPLE), playaCatalog }).targetLiveLatency).toBeUndefined();
-  });
-});
-
 describe('toPlayaFigureDiagnostics', () => {
   const TARGETED: PlayaCatalog = {
     ...CATALOG,
@@ -227,19 +187,20 @@ describe('toPlayaFigureDiagnostics', () => {
     });
 
     expect(rows).toStrictEqual([
-      { id: 'encode-to-presentation', label: 'Encode to presentation', value: '1.23 s (unsynced clocks)' },
+      { id: 'encode-to-presentation', label: 'Encode to presentation', value: '1.23 s (clock-dependent)' },
       { id: 'target-latency', label: 'Target latency', value: '1.5 s' },
     ]);
   });
 
-  it('labels the LOC capture age as clock-dependent and says what the canvas frame counts count', () => {
+  it('labels the LOC capture age as clock-dependent and says what the canvas buffer and frame counts count', () => {
     const rows = toPlayaFigureDiagnostics({
       playaInfo: { ...INFO, activeMediaType: 'canvas' },
-      ...withSamples({ ...SAMPLE, captureTimestampAgeMs: -40 }),
+      ...withSamples({ ...SAMPLE, captureTimestampAgeMs: -40, videoBufferDepth: 0.5 }),
     });
 
     expect(rows.map(({ id, value }) => [id, value])).toEqual([
-      ['capture-age', '-0.04 s (unsynced clocks)'],
+      ['capture-age', '-0.04 s (clock-dependent)'],
+      ['queued-groups', '0.5 s (group count × group duration)'],
       ['frame-counts', 'decode commands, not output'],
     ]);
   });

@@ -5,13 +5,6 @@ import type { PlayaDebugRow } from './playa-catalog-view';
 import type { PlayaCatalog, PlayaStatsState } from './playa-stats';
 import type { PlayaCatalogTrack, PlayaInfo, PlayaSession } from './playa-summary';
 
-export interface PlayaMediaStats {
-  bytesLoaded: number | undefined;
-  bandwidthEstimate: number | undefined;
-  liveLatency: number | undefined;
-  targetLiveLatency: number | undefined;
-}
-
 export function toPlayaDiagnostics({
   playaInfo,
   playaSession,
@@ -63,27 +56,31 @@ export function toPlayaDiagnostics({
 
 /**
  * The figures a stats panel's built-in rows would label wrongly: both latencies compare the publisher's clock with the
- * viewer's, the target shows only beside a live latency, and Playa's canvas frame counts are not decoded output.
+ * viewer's, the target shows only beside a live latency, and on the canvas Playa's buffer depth counts queued groups
+ * and its frame counts are not decoded output.
  */
 export function toPlayaFigureDiagnostics({
   playaInfo,
   playaStats,
   playaCatalog,
 }: Pick<PlayaStatsState, 'playaInfo' | 'playaStats' | 'playaCatalog'>): PlayaDebugRow[] {
-  const captureAgeMs = playaStats.latest?.captureTimestampAgeMs;
-  const encodeToPresentationMs = playaStats.latest?.encodeToPresentationMs;
+  const { captureTimestampAgeMs: captureAgeMs, encodeToPresentationMs, videoBufferDepth } = playaStats.latest ?? {};
   const targetLatencyMs = findVideoTrack(playaCatalog)?.targetLatency;
   const rows: PlayaDebugRow[] = [];
 
   if (!isUndefined(captureAgeMs)) {
-    rows.push({ id: 'capture-age', label: 'Capture age', value: `${formatSeconds(captureAgeMs)} (unsynced clocks)` });
+    rows.push({
+      id: 'capture-age',
+      label: 'Capture → decode input',
+      value: `${formatSeconds(captureAgeMs)} (clock-dependent)`,
+    });
   }
 
   if (!isUndefined(encodeToPresentationMs)) {
     rows.push({
       id: 'encode-to-presentation',
       label: 'Encode to presentation',
-      value: `${formatSeconds(encodeToPresentationMs)} (unsynced clocks)`,
+      value: `${formatSeconds(encodeToPresentationMs)} (clock-dependent)`,
     });
   }
 
@@ -91,27 +88,19 @@ export function toPlayaFigureDiagnostics({
     rows.push({ id: 'target-latency', label: 'Target latency', value: formatSeconds(targetLatencyMs) });
   }
 
+  if (!isUndefined(videoBufferDepth)) {
+    rows.push({
+      id: 'queued-groups',
+      label: 'Queued groups',
+      value: `${formatDecimal(videoBufferDepth, 2)} s (group count × group duration)`,
+    });
+  }
+
   if (playaInfo?.activeMediaType === 'canvas') {
     rows.push({ id: 'frame-counts', label: 'Frame counts', value: 'decode commands, not output' });
   }
 
   return rows;
-}
-
-export function toPlayaMediaStats({
-  playaStats,
-  playaCatalog,
-}: Pick<PlayaStatsState, 'playaStats' | 'playaCatalog'>): PlayaMediaStats {
-  const { latest } = playaStats;
-  const captureAgeMs = latest?.captureTimestampAgeMs;
-  const targetLatencyMs = findVideoTrack(playaCatalog)?.targetLatency;
-
-  return {
-    bytesLoaded: latest?.bytesReceived,
-    bandwidthEstimate: undefined,
-    liveLatency: isUndefined(captureAgeMs) ? undefined : captureAgeMs / 1000,
-    targetLiveLatency: isUndefined(targetLatencyMs) ? undefined : targetLatencyMs / 1000,
-  };
 }
 
 function formatSeconds(ms: number): string {

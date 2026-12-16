@@ -255,7 +255,7 @@ describe('toPlayaStatsSample', () => {
   it('keeps the frame counts on the WebCodecs path', () => {
     const sample = toPlayaStatsSample({ ...STATS, videoPlaybackQuality: null }, 'canvas');
 
-    expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 });
+    expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298, videoBufferDepth: 1.5 });
   });
 
   it('takes the frame totals of the <video> on the MSE path, under their own names', () => {

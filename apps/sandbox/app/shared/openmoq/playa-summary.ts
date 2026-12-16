@@ -96,6 +96,7 @@ export interface PlayaStatsSample {
   droppedVideoFrames?: number;
   framesDecoded?: number;
   framesRendered?: number;
+  videoBufferDepth?: number;
 }
 
 export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
@@ -216,10 +217,11 @@ export function toPlayaStatsSample(
       droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
     }),
     // On MSE the `<video>` decodes, so Playa's frame counts describe WebCodecs only; MSE has `videoPlaybackQuality`.
-    // Playa 0.7.0 reports buffer depths and `framesDropped` as fixed zeros; the stats report (#41) brings them back.
+    // On WebCodecs, Playa's video buffer depth is its queued groups times the group duration, not time ahead of play.
     ...(activeMediaType === 'canvas' && {
       framesDecoded: stats.framesDecoded,
       framesRendered: stats.framesRendered,
+      videoBufferDepth: stats.videoBufferDepth,
     }),
   };
 }
