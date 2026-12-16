@@ -897,6 +897,27 @@ describe('OpenMoqAdapter', () => {
       expect(events).toEqual([]);
     });
 
+    it('fires one seeked when a landed seek fails while a later seek prepares', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      emit('seeked', { currentTime: 5_000 });
+      await nextEvent(media, 'seeked');
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 4;
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      emit('seeked', { currentTime: 4_000 });
+      await flush();
+
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
     it('fires no seeked for a SEEK_FAILED of a source replaced before it settles', async () => {
       const emit = stubPlaya();
       const media = setup();
@@ -1666,6 +1687,30 @@ describe('OpenMoqAdapter', () => {
 
       expect(events).toEqual(['seeking', 'seeked']);
       expect(media.seeking).toBe(false);
+    });
+
+    it('keeps a pending seek until it lands when Playa refuses a later one without announcing it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 5;
+      seek.mockRejectedValueOnce(new RangeError('Before the first sample'));
+      media.currentTime = 4;
+      await flush();
+
+      expect(media.seeking).toBe(true);
+
+      emit('seeked', { currentTime: 5_000 });
+      await flush();
+
+      expect(media.seeking).toBe(false);
+      expect(events).toEqual(['seeking', 'seeked']);
     });
 
     it.each([
