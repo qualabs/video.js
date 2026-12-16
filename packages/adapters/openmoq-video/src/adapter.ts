@@ -67,6 +67,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #liveEdgeAnchor: LiveEdgeAnchor | null = null;
   #stall: Stall | null = null;
   #seeking = false;
+  #seekAnnouncements = 0;
   #seekableEnd = Number.NaN;
   #dvr = false;
   #hasSeeked = false;
@@ -399,8 +400,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return true;
   }
 
-  // Playa usually announces no seek it refuses, so a refused one settles in place; one it announced ends as failed.
+  // Playa usually announces no seek it refuses, so a refused one settles in place, or leaves a pending seek to land;
+  // one it announced ends as failed.
   #seek(player: Player, timeMs: number): void {
+    const announcements = this.#seekAnnouncements;
+
     player.seek(timeMs).then(
       () => {
         if (player === this.#player) this.#hasSeeked = true;
@@ -408,8 +412,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       () => {
         if (player !== this.#player) return;
 
-        if (this.#seeking) this.#onSeekFailed(player);
-        else this.#settleInPlace();
+        if (this.#seekAnnouncements !== announcements) {
+          if (this.#seeking) this.#onSeekFailed(player);
+        } else if (!this.#seeking) this.#settleInPlace();
       }
     );
   }
@@ -634,6 +639,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   #onSeeking(): void {
     this.#seeking = true;
+    this.#seekAnnouncements++;
     this.dispatchEvent(new Event('seeking'));
   }
 
@@ -644,6 +650,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       if (player !== this.#player) return;
 
       if (player.activeMediaType === 'canvas') this.#anchorLiveEdge();
+
+      // A SEEK_FAILED that Playa reports while a later seek prepares has already ended that seek.
+      if (!this.#seeking) return;
 
       this.#seeking = false;
       this.dispatchEvent(new Event('seeked'));
