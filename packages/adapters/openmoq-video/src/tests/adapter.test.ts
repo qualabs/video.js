@@ -1053,6 +1053,19 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.liveEdgeStart).toBe(13.5);
     });
+
+    it("follows Playa's newest timeline entry while paused, with the end of seekable", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const { duration } = stubTimeline();
+
+      await playThenPause(media, emit);
+      duration.mockReturnValue(312_500);
+      emit('durationchange', { duration: 312_500 });
+
+      expect(media.liveEdgeStart).toBe(312.5);
+      expect(media.seekable.end(0)).toBe(312.5);
+    });
   });
 
   describe('duration', () => {
