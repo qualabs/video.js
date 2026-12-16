@@ -41,6 +41,8 @@ const ON_DEMAND_TRACK: CatalogVideoTrack = {
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
+type EngineStats = Player['diagnosticSource']['stats'];
+
 const adapters: OpenMoqAdapter[] = [];
 
 afterEach(() => {
@@ -179,6 +181,23 @@ async function startPlaying(
   emit('playing', {});
 
   return { state, currentTime };
+}
+
+/** Serves the given figures over the stats of the current Player's engine, and counts the snapshots read. */
+function stubEngineStats(media: OpenMoqAdapter, stats: Partial<EngineStats>) {
+  const engine = media.engine?.diagnosticSource;
+  if (!engine) throw new Error('No Player to stub.');
+
+  const actual = engine.stats;
+
+  return vi.spyOn(Object.getPrototypeOf(engine), 'stats', 'get').mockReturnValue({ ...actual, ...stats });
+}
+
+function readFigures(media: OpenMoqAdapter) {
+  const { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead } =
+    media;
+
+  return { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead };
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -1616,6 +1635,102 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.readyState).toBe(MediaReadyState.HAVE_NOTHING);
       expect(media.currentTime).toBe(0);
+    });
+  });
+  describe('playback stats', () => {
+    const STATS: Partial<EngineStats> = {
+      bytesReceived: 500_000,
+      targetLatencyMs: 2_000,
+      captureTimestampAgeMs: 150,
+      framesDecoded: 240,
+      framesDropped: 3,
+      videoBufferDepth: 1.5,
+    };
+    const NO_FIGURES = {
+      bandwidthEstimate: undefined,
+      bytesLoaded: undefined,
+      liveLatency: undefined,
+      targetLiveLatency: undefined,
+      decodedFrames: undefined,
+      droppedFrames: undefined,
+      bufferAhead: undefined,
+    };
+
+    it('reports no figures before a source loads', () => {
+      const media = setup();
+
+      expect(readFigures(media)).toEqual(NO_FIGURES);
+      expect([media.videoWidth, media.videoHeight]).toEqual([0, 0]);
+    });
+
+    it('leaves the playback figures to the <video> while Playa plays through it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'video');
+      stubEngineStats(media, STATS);
+
+      expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000, targetLiveLatency: 2 });
+    });
+
+    it('reports frames, buffer and size from Playa while it draws to the canvas', async () => {
+      const emit = stubPlaya();
+
+      vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+
+      expect(readFigures(media)).toEqual({
+        ...NO_FIGURES,
+        bytesLoaded: 500_000,
+        targetLiveLatency: 2,
+        decodedFrames: 240,
+        droppedFrames: 3,
+        bufferAhead: 1.5,
+      });
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
+    });
+
+    it('reports no target latency when the catalog declares none', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, { ...STATS, targetLatencyMs: 0 });
+
+      expect(media.targetLiveLatency).toBeUndefined();
+    });
+
+    it('reads one Playa snapshot for the figures read in one task', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+
+      const read = stubEngineStats(media, STATS);
+
+      readFigures(media);
+
+      expect(read).toHaveBeenCalledOnce();
+
+      await Promise.resolve();
+      readFigures(media);
+
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports no figures from a source once it is replaced, until the next one loads', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(readFigures(media)).toEqual(NO_FIGURES);
+      expect([media.videoWidth, media.videoHeight]).toEqual([0, 0]);
     });
   });
 });
