@@ -432,7 +432,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   // Playa refuses to jump to live once it has seeked, so a seek to its newest entry takes the viewer back instead.
-  // Before any seek a refusal means there is nothing newer, and seeking would end the jump for the session.
+  // Before any seek a refusal means there is nothing newer or Playa is not playing, and seeking would end the jump for
+  // the session.
   #goLive(player: Player): boolean {
     if (player.jumpToLive()) return true;
 
@@ -442,14 +443,17 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return true;
   }
 
-  // Playa announces no seek it refuses, so a refused one settles in place.
+  // Playa usually announces no seek it refuses, so a refused one settles in place; one it announced ends as failed.
   #seek(player: Player, timeMs: number): void {
     player.seek(timeMs).then(
       () => {
         if (player === this.#player) this.#hasSeeked = true;
       },
       () => {
-        if (player === this.#player) this.#settleInPlace();
+        if (player !== this.#player) return;
+
+        if (this.#seeking) this.#onSeekFailed(player);
+        else this.#settleInPlace();
       }
     );
   }
@@ -606,6 +610,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const error = new MediaError(useCanonicalMessage ? undefined : message, mediaErrorCode, true);
 
     error.data = { playaErrorCode: code, message };
+    this.#seeking = false;
     this.#fail(error);
   }
 
