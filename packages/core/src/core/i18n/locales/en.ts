@@ -24,6 +24,19 @@ export default {
     enter: 'Enter picture-in-picture',
     exit: 'Exit picture-in-picture',
   },
+  loop: {
+    enable: 'Enable loop',
+    disable: 'Disable loop',
+  },
+  controls: {
+    show: 'Show controls',
+    hide: 'Hide controls',
+  },
+  stats: {
+    title: 'Stats for nerds',
+    show: 'Show stats for nerds',
+    hide: 'Hide stats for nerds',
+  },
   live: {
     playing: 'Playing live',
     seekToEdge: 'Seek to live edge',
@@ -48,11 +61,9 @@ export default {
     elapsedSuffix: '{duration} elapsed',
     durationSuffix: '{duration} duration',
     remainingSuffix: '{duration} remaining',
-    showElapsed: 'Show elapsed time, {duration}.',
-    showDuration: 'Show duration, {duration}.',
-    showRemaining: 'Show remaining time, {duration}.',
-    toggleElapsed: 'Toggle between elapsed and remaining time.',
-    toggleDuration: 'Toggle between duration and remaining time.',
+    showElapsed: '{time}, {duration}. Show elapsed time.',
+    showDuration: '{time}, {duration}. Show duration.',
+    showRemaining: '{time}, {duration}. Show remaining time.',
     position: '{current} of {duration}',
     unknown: 'Media not loaded, unknown time.',
   },
@@ -106,5 +117,6 @@ export default {
     auto: 'Auto',
     autoWithLabel: 'Auto ({label})',
     subtitles: 'Subtitles',
+    loop: 'Loop',
   },
 } as const satisfies Translations;

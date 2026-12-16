@@ -1,6 +1,9 @@
 import { type Level, Player, type PlayerOptions, type PlayerState } from '@openmoq/playa';
 import {
   MediaError,
+  type MediaLiveLatencyCapability,
+  type MediaNetworkCapability,
+  type MediaPlaybackStatsCapability,
   MediaReadyState,
   type MediaReadyStateValue,
   type MediaStreamType,
@@ -23,6 +26,8 @@ export type OpenMoqSource = Pick<PlayerOptions, 'url' | 'namespace' | 'catalogTr
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
+type EngineStats = Player['diagnosticSource']['stats'];
+
 interface LiveEdgeAnchor {
   currentTime: number;
   wallTime: number;
@@ -41,7 +46,10 @@ export interface OpenMoqAdapterProps {
   source: OpenMoqSource | null;
 }
 
-class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
+class OpenMoqAdapterCore
+  extends EventTarget
+  implements Partial<Video>, MediaNetworkCapability, MediaLiveLatencyCapability, MediaPlaybackStatsCapability
+{
   static readonly defaultProps: OpenMoqAdapterProps = {
     src: '',
     source: null,
@@ -64,6 +72,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #liveEdgeAnchor: LiveEdgeAnchor | null = null;
   #stall: Stall | null = null;
   #pausedProgressInterval: ReturnType<typeof setInterval> | null = null;
+  #engineStats: EngineStats | undefined;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
   // Guards async player creation across source changes and attach/detach cycles.
@@ -277,6 +286,86 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return (this.#catalogTrack?.trackDuration ?? Number.NaN) / 1000;
   }
 
+  /**
+   * Always `undefined`: on live MoQ the relay forwards at the publisher's pace, so a received rate measures the
+   * stream's bitrate, not the connection.
+   *
+   * @internal
+   */
+  get bandwidthEstimate(): number | undefined {
+    return undefined;
+  }
+
+  /**
+   * Payload bytes of every media object Playa received for the current source, without MOQT or QUIC overhead.
+   *
+   * @internal
+   */
+  get bytesLoaded(): number | undefined {
+    return this.#readEngineStats()?.bytesReceived;
+  }
+
+  /**
+   * Always `undefined`: engines measure seconds behind the live edge from different references (hls.js from the
+   * playlist's edge on the media timeline, dash.js from the wall clock), and which reference applies to MoQ is open.
+   *
+   * @internal
+   */
+  get liveLatency(): number | undefined {
+    return undefined;
+  }
+
+  /**
+   * Video decode commands Playa issued, while it draws to the canvas. On the `<video>` the element counts frames.
+   *
+   * @internal
+   */
+  get decodedFrames(): number | undefined {
+    return this.#readCanvasStats()?.framesDecoded;
+  }
+
+  /**
+   * Frames Playa discarded before decoding or too late to draw, while it draws to the canvas.
+   *
+   * @internal
+   */
+  get droppedFrames(): number | undefined {
+    return this.#readCanvasStats()?.framesDropped;
+  }
+
+  // On the canvas, the catalog size of the level drawn, which sizes the canvas.
+  get videoWidth(): number {
+    return (this.#onCanvas ? this.#canvas?.width : this.#video?.videoWidth) ?? 0;
+  }
+
+  get videoHeight(): number {
+    return (this.#onCanvas ? this.#canvas?.height : this.#video?.videoHeight) ?? 0;
+  }
+
+  get #onCanvas(): boolean {
+    return this.#player?.activeMediaType === 'canvas';
+  }
+
+  #readCanvasStats(): EngineStats | undefined {
+    return this.#onCanvas ? this.#readEngineStats() : undefined;
+  }
+
+  // Playa builds a new snapshot on every read, and a stats reading reads several figures synchronously; the snapshot is
+  // kept until the next microtask.
+  #readEngineStats(): EngineStats | undefined {
+    const player = this.#player;
+    if (!player) return undefined;
+
+    if (!this.#engineStats) {
+      this.#engineStats = player.diagnosticSource.stats;
+      queueMicrotask(() => {
+        this.#engineStats = undefined;
+      });
+    }
+
+    return this.#engineStats;
+  }
+
   #reload(): void {
     const generation = ++this.#generation;
 
@@ -443,7 +532,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
     if (this.#failIfCanvasMissing(player, canvas)) return;
 
-    if (canvas) sizeCanvas(canvas, level);
+    if (!canvas || !sizeCanvas(canvas, level)) return;
+
+    if (this.#onCanvas) this.dispatchEvent(new Event('resize'));
   }
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
@@ -623,10 +714,11 @@ function hasResumed(player: Player, stall: Stall): boolean {
 }
 
 // Playa draws each frame scaled to the canvas bitmap and never resizes it. Assigning a dimension clears the bitmap,
-// even when the value is unchanged.
-function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): void {
-  if (canvas.width === width && canvas.height === height) return;
+// even when the value is unchanged. Returns whether the size changed.
+function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): boolean {
+  if (canvas.width === width && canvas.height === height) return false;
 
   canvas.width = width;
   canvas.height = height;
+  return true;
 }

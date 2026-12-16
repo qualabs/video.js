@@ -59,6 +59,20 @@ const componentParts: ComponentPartNameMap = {
     Separator: 'MenuSeparator',
     CheckboxItem: 'MenuCheckboxItem',
   },
+  // Pages and items render as the menu's own elements.
+  ContextMenu: {
+    Root: 'ContextMenu',
+    Popup: 'ContextMenu',
+    Content: 'MenuContent',
+    Group: 'MenuGroup',
+    GroupLabel: 'MenuGroupLabel',
+    Item: 'MenuItem',
+    ItemIndicator: 'MenuItemIndicator',
+    RadioGroup: 'MenuRadioGroup',
+    RadioItem: 'MenuRadioItem',
+    Separator: 'MenuSeparator',
+    CheckboxItem: 'MenuCheckboxItem',
+  },
   Popover: {
     Root: 'Popover',
     Trigger: 'Popover',
@@ -87,6 +101,24 @@ const componentParts: ComponentPartNameMap = {
     'Thumbnail.Root': 'SliderThumbnail',
     Preview: 'SliderPreview',
     Value: 'SliderValue',
+  },
+  Stats: {
+    Root: 'Stats',
+    Item: 'StatsItem',
+    Label: 'StatsLabel',
+    Value: 'StatsValue',
+    Graph: 'StatsGraph',
+    Copy: 'StatsCopy',
+    Diagnostics: 'StatsDiagnostics',
+  },
+  StatsPanel: {
+    Root: 'StatsPanel',
+    Item: 'StatsItem',
+    Label: 'StatsLabel',
+    Value: 'StatsValue',
+    Graph: 'StatsGraph',
+    Copy: 'StatsCopy',
+    Diagnostics: 'StatsDiagnostics',
   },
   Thumbnail: {
     Root: 'Thumbnail',
@@ -143,7 +175,11 @@ const componentParts: ComponentPartNameMap = {
 const publicNames: PublicNameMap = {
   AirPlayButton: 'airplay-button',
   PiPButton: 'pip-button',
+  VideoJsVersion: 'videojs-version',
 };
+
+/** Public names of elements tied to the Video.js package rather than media, whose tags skip the `media-` prefix. */
+export const unprefixedTagNames: ReadonlySet<string> = new Set(['videojs-version']);
 
 export const htmlComponentTarget: ComponentTarget<CoreSchema> = defineComponentTarget<CoreSchema>()(({
   target,
@@ -237,6 +273,16 @@ export const htmlComponentTarget: ComponentTarget<CoreSchema> = defineComponentT
             ),
           ];
         },
+        // `<media-context-menu>` is both the root and the popup.
+        ContextMenu: ({ props, parts }) => {
+          const popup = parts.Popup.one();
+
+          return (
+            <target.ContextMenu.Popup {...props.merge(popup.props.omit('keepMounted'))}>
+              {popup.children}
+            </target.ContextMenu.Popup>
+          );
+        },
         Popover: ({ props, parts }) => [
           parts.Trigger.children,
           <target.Popover.Popup {...props.merge(parts.Popup.props)}>{parts.Popup.children}</target.Popover.Popup>,
@@ -289,6 +335,7 @@ export const htmlComponentTarget: ComponentTarget<CoreSchema> = defineComponentT
     },
     primitives: {
       Box: Div,
+      Link: element('a'),
       Slot,
       Text: ({ props, children }) =>
         props.has('token') ? <I18nText {...props}>{children}</I18nText> : <Span {...props}>{children}</Span>,
@@ -359,7 +406,9 @@ function htmlElementTarget(name: string, element: TargetHelpers<CoreSchema>['ele
   const publicName = publicNames[name] ?? kebabCase(name === 'MediaContainer' ? 'container' : name);
   const source = `@videojs/html/ui/${publicName}`;
 
-  return element(`media-${publicName}`, { import: { from: source, sideEffect: true } });
+  const tagName = unprefixedTagNames.has(publicName) ? publicName : `media-${publicName}`;
+
+  return element(tagName, { import: { from: source, sideEffect: true } });
 }
 
 function kebabCase(value: string): string {

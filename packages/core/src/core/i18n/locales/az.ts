@@ -24,6 +24,19 @@ export default {
     enter: 'Şəkildə şəkil rejimi',
     exit: 'Şəkildə şəkil rejimindən çıx',
   },
+  loop: {
+    enable: 'Təkrarı aktiv et',
+    disable: 'Təkrarı deaktiv et',
+  },
+  controls: {
+    show: 'Düymələri göstər',
+    hide: 'Düymələri gizlət',
+  },
+  stats: {
+    title: 'Ətraflı statistika',
+    show: 'Ətraflı statistikanı göstər',
+    hide: 'Ətraflı statistikanı gizlət',
+  },
   live: {
     playing: 'Canlı yayımda',
     seekToEdge: 'Canlı yayıma keç',
@@ -48,11 +61,9 @@ export default {
     elapsedSuffix: '{duration} keçən vaxt',
     durationSuffix: '{duration} müddət',
     remainingSuffix: 'Qalan {duration}',
-    showElapsed: 'Keçən vaxtı göstər, {duration}.',
-    showDuration: 'Müddəti göstər, {duration}.',
-    showRemaining: 'Qalan vaxtı göstər, {duration}.',
-    toggleElapsed: 'Keçən vaxt və qalan vaxt arasında keçid edin.',
-    toggleDuration: 'Müddət və qalan vaxt arasında keçid edin.',
+    showElapsed: '{time}, {duration}. Keçən vaxtı göstər.',
+    showDuration: '{time}, {duration}. Müddəti göstər.',
+    showRemaining: '{time}, {duration}. Qalan vaxtı göstər.',
     position: '{current} / {duration}',
     unknown: 'Media yüklənməyib, vaxt məlum deyil.',
   },
@@ -106,5 +117,6 @@ export default {
     auto: 'Avtomatik',
     autoWithLabel: 'Avtomatik ({label})',
     subtitles: 'Altyazılar',
+    loop: 'Təkrarla',
   },
 } as const satisfies Translations;
