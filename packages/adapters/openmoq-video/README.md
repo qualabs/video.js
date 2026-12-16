@@ -39,8 +39,9 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 
 ## Status
 
-The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter cannot seek and has no
-captions. Its exports are internal and may change without a major release.
+The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter seeks only within the live
+window of a stream that publishes an MSF media timeline, and has no captions. Its exports are internal and may change
+without a major release.
 
 ## License
 
