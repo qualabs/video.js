@@ -5,4 +5,6 @@ import { liveVideoFeatures } from '@videojs/html/live-video';
 
 const { PlayerElement } = createPlayer({ features: [...liveVideoFeatures, playaStatsFeature] });
 
+export type OpenMoqVideoPlayerElement = InstanceType<typeof PlayerElement>;
+
 customElements.define('openmoq-video-player', PlayerElement);

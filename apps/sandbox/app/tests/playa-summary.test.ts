@@ -268,7 +268,14 @@ describe('toPlayaStatsSample', () => {
 
   it('omits what Playa has not measured', () => {
     const sample = toPlayaStatsSample(
-      { ...STATS, captureTimestampAgeMs: null, avSkewMs: null, avSkewEwmaMs: null, videoPlaybackQuality: null },
+      {
+        ...STATS,
+        captureTimestampAgeMs: null,
+        videoPresentationObservation: null,
+        avSkewMs: null,
+        avSkewEwmaMs: null,
+        videoPlaybackQuality: null,
+      },
       'video'
     );
 
@@ -276,6 +283,24 @@ describe('toPlayaStatsSample', () => {
     expect(sample).not.toHaveProperty('avSkewMs');
     expect(sample).not.toHaveProperty('avSkewEwmaMs');
     expect(sample).not.toHaveProperty('totalVideoFrames');
+    expect(sample).not.toHaveProperty('encodeToPresentationMs');
+  });
+
+  it('keeps the encode-to-presentation figure of a frame with an explicit encode anchor', () => {
+    const videoPresentationObservation = {
+      source: { namespaceFields: ['live'], name: 'video' },
+      timeline: { namespaceFields: ['live'], name: 'video' },
+      location: { groupId: '1', objectId: '0' },
+      mediaPtsMs: 1_000,
+      encodedWallclockMs: 5_000,
+      presentedMediaTime: 1,
+      presentedWallclockMs: 6_200,
+      encodeToPresentationMs: 1_200,
+    } as const;
+
+    expect(toPlayaStatsSample({ ...STATS, videoPresentationObservation }, 'video')).toMatchObject({
+      encodeToPresentationMs: 1_200,
+    });
   });
 });
 

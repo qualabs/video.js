@@ -83,6 +83,7 @@ export interface PlayaStatsSample {
   stallCount: number;
   totalStallDurationMs: number;
   captureTimestampAgeMs?: number;
+  encodeToPresentationMs?: number;
   avSkewMs?: number;
   avSkewEwmaMs?: number;
   gapCount: number;
@@ -192,13 +193,16 @@ export function toPlayaStatsSample(
   stats: PlayerStats,
   activeMediaType: PlayaPlayer['activeMediaType']
 ): PlayaStatsSample {
-  const { captureTimestampAgeMs, avSkewMs, avSkewEwmaMs, videoPlaybackQuality } = stats;
+  const { captureTimestampAgeMs, videoPresentationObservation, avSkewMs, avSkewEwmaMs, videoPlaybackQuality } = stats;
 
   return {
     sessionAgeMs: stats.sessionAgeMs,
     stallCount: stats.stallCount,
     totalStallDurationMs: stats.totalStallDurationMs,
     ...(!isNil(captureTimestampAgeMs) && { captureTimestampAgeMs }),
+    ...(!isNil(videoPresentationObservation) && {
+      encodeToPresentationMs: videoPresentationObservation.encodeToPresentationMs,
+    }),
     ...(!isNil(avSkewMs) && { avSkewMs }),
     ...(!isNil(avSkewEwmaMs) && { avSkewEwmaMs }),
     gapCount: stats.gapCount,

@@ -1,3 +1,4 @@
+import { formatDecimal } from '@videojs/utils/number';
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
 import type { PlayaDebugRow } from './playa-catalog-view';
@@ -60,6 +61,43 @@ export function toPlayaDiagnostics({
   return rows;
 }
 
+/**
+ * The figures a stats panel's built-in rows would label wrongly: both latencies compare the publisher's clock with the
+ * viewer's, the target shows only beside a live latency, and Playa's canvas frame counts are not decoded output.
+ */
+export function toPlayaFigureDiagnostics({
+  playaInfo,
+  playaStats,
+  playaCatalog,
+}: Pick<PlayaStatsState, 'playaInfo' | 'playaStats' | 'playaCatalog'>): PlayaDebugRow[] {
+  const captureAgeMs = playaStats.latest?.captureTimestampAgeMs;
+  const encodeToPresentationMs = playaStats.latest?.encodeToPresentationMs;
+  const targetLatencyMs = findVideoTrack(playaCatalog)?.targetLatency;
+  const rows: PlayaDebugRow[] = [];
+
+  if (!isUndefined(captureAgeMs)) {
+    rows.push({ id: 'capture-age', label: 'Capture age', value: `${formatSeconds(captureAgeMs)} (unsynced clocks)` });
+  }
+
+  if (!isUndefined(encodeToPresentationMs)) {
+    rows.push({
+      id: 'encode-to-presentation',
+      label: 'Encode to presentation',
+      value: `${formatSeconds(encodeToPresentationMs)} (unsynced clocks)`,
+    });
+  }
+
+  if (targetLatencyMs) {
+    rows.push({ id: 'target-latency', label: 'Target latency', value: formatSeconds(targetLatencyMs) });
+  }
+
+  if (playaInfo?.activeMediaType === 'canvas') {
+    rows.push({ id: 'frame-counts', label: 'Frame counts', value: 'decode commands, not output' });
+  }
+
+  return rows;
+}
+
 export function toPlayaMediaStats({
   playaStats,
   playaCatalog,
@@ -74,6 +112,10 @@ export function toPlayaMediaStats({
     liveLatency: isUndefined(captureAgeMs) ? undefined : captureAgeMs / 1000,
     targetLiveLatency: isUndefined(targetLatencyMs) ? undefined : targetLatencyMs / 1000,
   };
+}
+
+function formatSeconds(ms: number): string {
+  return `${formatDecimal(ms / 1000, 2)} s`;
 }
 
 function formatRelay(url: string): string {

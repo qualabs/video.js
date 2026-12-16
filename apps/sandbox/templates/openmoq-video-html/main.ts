@@ -7,13 +7,17 @@
 //   v=<draft>         MOQT draft version. Defaults to 18, which node-relay needs.
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
 //   debug             Shows the debug overlay below the player.
+//   stats             Opens the stats panel on load.
 import '@app/styles.css';
 import './player';
 import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
 import '@videojs/html/media/openmoq-video';
 import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
+import { toPlayaDiagnostics, toPlayaFigureDiagnostics } from '@app/shared/openmoq/playa-diagnostics';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
+
+import type { OpenMoqVideoPlayerElement } from './player';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
 const DRAFTS: readonly Draft[] = [14, 16, 18, 22];
@@ -27,6 +31,7 @@ customElements.define(OpenMoqCatalogPanelElement.tagName, OpenMoqCatalogPanelEle
 const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const media = document.querySelector('openmoq-video')!;
+const player = document.querySelector<OpenMoqVideoPlayerElement>('openmoq-video-player')!;
 const params = new URLSearchParams(location.search);
 
 function field(name: string): HTMLInputElement | HTMLSelectElement {
@@ -99,6 +104,13 @@ document.querySelector('#disconnect')!.addEventListener('click', () => {
   status.textContent = 'Not connected.';
 });
 
+// The stats panel lists these after its own figures, read from the Playa slices of the debug overlay.
+Object.defineProperty(media, 'diagnostics', {
+  get: () => [...toPlayaDiagnostics(player.store.state), ...toPlayaFigureDiagnostics(player.store.state)],
+});
+
 if (params.has('debug')) showDebug();
+
+if (params.has('stats')) player.store.state.setStatsOpen(true);
 
 if (params.has('ns')) connect();

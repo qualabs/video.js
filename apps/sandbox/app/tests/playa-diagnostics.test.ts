@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { toPlayaDiagnostics, toPlayaMediaStats } from '../shared/openmoq/playa-diagnostics';
+import { toPlayaDiagnostics, toPlayaFigureDiagnostics, toPlayaMediaStats } from '../shared/openmoq/playa-diagnostics';
 import type { PlayaCatalog, PlayaStatsState } from '../shared/openmoq/playa-stats';
 import type { PlayaInfo, PlayaSession, PlayaStatsSample } from '../shared/openmoq/playa-summary';
 import { SUPPORT, URL } from './playa-fakes';
@@ -204,5 +204,43 @@ describe('toPlayaMediaStats', () => {
     };
 
     expect(toPlayaMediaStats({ ...withSamples(SAMPLE), playaCatalog }).targetLiveLatency).toBeUndefined();
+  });
+});
+
+describe('toPlayaFigureDiagnostics', () => {
+  const TARGETED: PlayaCatalog = {
+    ...CATALOG,
+    tracks: CATALOG.tracks.map((track) => ({ ...track, targetLatency: track.name === 'video-1080' ? 1_500 : 500 })),
+  };
+
+  it('lists nothing before the first sample', () => {
+    expect(
+      toPlayaFigureDiagnostics({ playaInfo: null, playaStats: { latest: null, history: [] }, playaCatalog: null })
+    ).toEqual([]);
+  });
+
+  it('labels the CMAF encode-to-presentation figure as clock-dependent and shows the video track target', () => {
+    const rows = toPlayaFigureDiagnostics({
+      playaInfo: INFO,
+      ...withSamples({ ...SAMPLE, encodeToPresentationMs: 1_234 }),
+      playaCatalog: TARGETED,
+    });
+
+    expect(rows).toStrictEqual([
+      { id: 'encode-to-presentation', label: 'Encode to presentation', value: '1.23 s (unsynced clocks)' },
+      { id: 'target-latency', label: 'Target latency', value: '1.5 s' },
+    ]);
+  });
+
+  it('labels the LOC capture age as clock-dependent and says what the canvas frame counts count', () => {
+    const rows = toPlayaFigureDiagnostics({
+      playaInfo: { ...INFO, activeMediaType: 'canvas' },
+      ...withSamples({ ...SAMPLE, captureTimestampAgeMs: -40 }),
+    });
+
+    expect(rows.map(({ id, value }) => [id, value])).toEqual([
+      ['capture-age', '-0.04 s (unsynced clocks)'],
+      ['frame-counts', 'decode commands, not output'],
+    ]);
   });
 });
