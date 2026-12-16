@@ -417,6 +417,9 @@ importers:
       '@heroicons/react':
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.0)
+      '@openmoq/player':
+        specifier: file:../../vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
+        version: file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
       '@videojs/cdn':
         specifier: workspace:*
         version: link:../../packages/cdn
