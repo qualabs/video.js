@@ -24,6 +24,19 @@ export default {
     enter: 'Entrar em picture-in-picture',
     exit: 'Sair do picture-in-picture',
   },
+  loop: {
+    enable: 'Ativar repetição',
+    disable: 'Desativar repetição',
+  },
+  controls: {
+    show: 'Mostrar controles',
+    hide: 'Ocultar controles',
+  },
+  stats: {
+    title: 'Estatísticas para nerds',
+    show: 'Mostrar estatísticas para nerds',
+    hide: 'Ocultar estatísticas para nerds',
+  },
   live: {
     playing: 'Reproduzindo ao vivo',
     seekToEdge: 'Ir para a transmissão ao vivo',
@@ -48,11 +61,9 @@ export default {
     elapsedSuffix: '{duration} de tempo decorrido',
     durationSuffix: '{duration} de duração',
     remainingSuffix: 'Restam {duration}',
-    showElapsed: 'Mostrar tempo decorrido, {duration}.',
-    showDuration: 'Mostrar duração, {duration}.',
-    showRemaining: 'Mostrar tempo restante, {duration}.',
-    toggleElapsed: 'Alternar entre o tempo decorrido e o tempo restante.',
-    toggleDuration: 'Alternar entre a duração e o tempo restante.',
+    showElapsed: '{time}, {duration}. Mostrar tempo decorrido.',
+    showDuration: '{time}, {duration}. Mostrar duração.',
+    showRemaining: '{time}, {duration}. Mostrar tempo restante.',
     position: '{current} de {duration}',
     unknown: 'Mídia não carregada, o tempo é desconhecido.',
   },
@@ -108,5 +119,6 @@ export default {
     auto: 'Auto',
     autoWithLabel: 'Auto ({label})',
     subtitles: 'Legendas',
+    loop: 'Repetir',
   },
 } as const satisfies Translations;

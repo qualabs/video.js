@@ -255,6 +255,9 @@ export const sidebar: Sidebar = [
           { slug: 'reference/components/pip-button' },
           { slug: 'reference/components/captions-button' },
           { slug: 'reference/components/playback-rate-button' },
+          { slug: 'reference/components/loop-button' },
+          { slug: 'reference/components/show-controls-button' },
+          { slug: 'reference/components/stats-button' },
           { slug: 'reference/components/live-button' },
           { slug: 'reference/components/airplay-button' },
           { slug: 'reference/components/cast-button' },
@@ -273,9 +276,10 @@ export const sidebar: Sidebar = [
       {
         sidebarLabel: 'Menus',
         llmsDescription:
-          'API reference for menus, popovers, and the radio groups that pick tracks, quality, and speed.',
+          'API reference for menus, the context menu, popovers, and the radio groups that pick tracks, quality, and speed.',
         contents: [
           { slug: 'reference/components/menu' },
+          { slug: 'reference/components/context-menu' },
           { slug: 'reference/components/popover' },
           { slug: 'reference/components/volume-popover' },
           { slug: 'reference/components/audio-track-radio-group' },
@@ -295,8 +299,11 @@ export const sidebar: Sidebar = [
           { slug: 'reference/components/tooltip' },
           { slug: 'reference/components/buffering-indicator' },
           { slug: 'reference/components/seek-indicator' },
+          { slug: 'reference/components/stats' },
+          { slug: 'reference/components/stats-panel' },
           { slug: 'reference/components/status-indicator' },
           { slug: 'reference/components/volume-indicator' },
+          { slug: 'reference/components/videojs-version' },
         ],
       },
       {
@@ -398,6 +405,7 @@ export const sidebar: Sidebar = [
           { slug: 'reference/api/feature-audio-track' },
           { slug: 'reference/api/feature-remote-playback' },
           { slug: 'reference/api/feature-source' },
+          { slug: 'reference/api/feature-stats' },
           { slug: 'reference/api/feature-stream-type' },
           { slug: 'reference/api/feature-text-cues' },
           { slug: 'reference/api/feature-text-tracks' },

@@ -4,6 +4,7 @@
 
 import { safeDefine } from '../../registration/safe-define';
 import {
+  defineContextMenu,
   defineControls,
   defineErrorDialog,
   defineInputIndicators,
@@ -23,6 +24,7 @@ import { ContainerElement } from '../../ui/container/element';
 import { FullscreenButtonElement } from '../../ui/fullscreen-button/element';
 import { GestureElement } from '../../ui/gesture/element';
 import { HotkeyElement } from '../../ui/hotkey/element';
+import { LoopButtonElement } from '../../ui/loop-button/element';
 import { MuteButtonElement } from '../../ui/mute-button/element';
 import { PiPButtonElement } from '../../ui/pip-button/element';
 import { PlayButtonElement } from '../../ui/play-button/element';
@@ -32,9 +34,19 @@ import { PopoverElement } from '../../ui/popover/element';
 import { PosterElement } from '../../ui/poster/element';
 import { QualityRadioGroupElement } from '../../ui/quality-radio-group/element';
 import { SeekButtonElement } from '../../ui/seek-button/element';
+import { ShowControlsButtonElement } from '../../ui/show-controls-button/element';
+import { StatsButtonElement } from '../../ui/stats-button/element';
+import { StatsPanelElement } from '../../ui/stats-panel/element';
+import { StatsCopyElement } from '../../ui/stats/copy';
+import { StatsDiagnosticsElement } from '../../ui/stats/diagnostics';
+import { StatsGraphElement } from '../../ui/stats/graph';
+import { StatsItemElement } from '../../ui/stats/item';
+import { StatsLabelElement } from '../../ui/stats/label';
+import { StatsValueElement } from '../../ui/stats/value';
 import { TimeSliderChapterTitleElement } from '../../ui/time-slider/chapter-title';
-import { TimeSliderChaptersElement } from '../../ui/time-slider/chapters';
 import '../i18n';
+import { TimeSliderChaptersElement } from '../../ui/time-slider/chapters';
+import { VideoJsVersionElement } from '../../ui/videojs-version/element';
 
 // ── Registration (providers / parents first) ────────────────────────────
 
@@ -50,6 +62,7 @@ safeDefine(TimeSliderChapterTitleElement);
 defineVolumeSlider();
 defineTime();
 defineMenu();
+defineContextMenu();
 defineTooltip();
 
 // Standalone elements.
@@ -71,3 +84,14 @@ safeDefine(PopoverElement);
 safeDefine(PosterElement);
 safeDefine(QualityRadioGroupElement);
 safeDefine(SeekButtonElement);
+safeDefine(ShowControlsButtonElement);
+safeDefine(StatsButtonElement);
+safeDefine(StatsPanelElement);
+safeDefine(StatsItemElement);
+safeDefine(StatsLabelElement);
+safeDefine(StatsValueElement);
+safeDefine(StatsGraphElement);
+safeDefine(StatsCopyElement);
+safeDefine(StatsDiagnosticsElement);
+safeDefine(LoopButtonElement);
+safeDefine(VideoJsVersionElement);

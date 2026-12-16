@@ -24,6 +24,19 @@ export default {
     enter: 'Attēls attēlā',
     exit: 'Iziet no režīma “Attēls attēlā”',
   },
+  loop: {
+    enable: 'Ieslēgt atkārtošanu',
+    disable: 'Izslēgt atkārtošanu',
+  },
+  controls: {
+    show: 'Rādīt vadīklas',
+    hide: 'Paslēpt vadīklas',
+  },
+  stats: {
+    title: 'Detalizēta statistika',
+    show: 'Rādīt detalizētu statistiku',
+    hide: 'Paslēpt detalizētu statistiku',
+  },
   live: {
     playing: 'Notiek tiešraide',
     seekToEdge: 'Pāriet uz tiešraidi',
@@ -48,11 +61,9 @@ export default {
     elapsedSuffix: '{duration} pagājušā laika',
     durationSuffix: '{duration} ilgums',
     remainingSuffix: 'Atlicis {duration}',
-    showElapsed: 'Rādīt pagājušo laiku, {duration}.',
-    showDuration: 'Rādīt ilgumu, {duration}.',
-    showRemaining: 'Rādīt atlikušo laiku, {duration}.',
-    toggleElapsed: 'Pārslēgties starp pagājušo un atlikušo laiku.',
-    toggleDuration: 'Pārslēgties starp ilgumu un atlikušo laiku.',
+    showElapsed: '{time}, {duration}. Rādīt pagājušo laiku.',
+    showDuration: '{time}, {duration}. Rādīt ilgumu.',
+    showRemaining: '{time}, {duration}. Rādīt atlikušo laiku.',
     position: '{current} / {duration}',
     unknown: 'Multivide nav ielādēta, laiks nav zināms.',
   },
@@ -106,5 +117,6 @@ export default {
     auto: 'Automātiski',
     autoWithLabel: 'Automātiski ({label})',
     subtitles: 'Subtitri',
+    loop: 'Atkārtot',
   },
 } as const satisfies Translations;

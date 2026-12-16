@@ -3,8 +3,10 @@ import { type PropsOf, Slot, type VjscNode } from 'vjsc/components';
 import { ErrorDialog } from '../../../components/dialogs/error-dialog';
 import { BufferingIndicator } from '../../../components/display/buffering-indicator';
 import { Poster } from '../../../components/display/poster';
+import { StatsPanel } from '../../../components/display/stats-panel';
 import { Title } from '../../../components/display/title';
 import { Container } from '../../../components/layout/container';
+import { ContextMenu } from '../../../components/menus/context-menu';
 import type { SkinDescription } from '../../../meta';
 import { LiveVideoGestures } from '../../shared/live-video/behaviors/gestures';
 import { LiveVideoHotkeys } from '../../shared/live-video/behaviors/hotkeys';
@@ -29,6 +31,8 @@ export function LiveVideoSkin({ children, className, renderPoster, ...props }: L
       <LiveVideoHotkeys />
       <LiveVideoGestures />
       <LiveVideoStatusIndicators />
+      <StatsPanel />
+      <ContextMenu />
     </Container>
   );
 }

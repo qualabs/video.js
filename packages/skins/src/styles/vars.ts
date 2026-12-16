@@ -78,6 +78,11 @@ export const vars = {
     kind: 'internal',
     description: 'Audio control bar padding, also read by the audio error dialog to leave the bar out.',
   },
+  '--media-stats-panel-gutter': {
+    kind: 'internal',
+    description:
+      'Stats panel inset from the player edge, matching the controls, and subtracted from its corner radius.',
+  },
   '--media-control-corner-shape': {
     kind: 'internal',
     description: 'Theme control corner treatment.',
@@ -101,6 +106,38 @@ export const vars = {
   '--media-popover': {
     kind: 'internal',
     description: 'Scoped popup surface color.',
+  },
+  '--media-context-menu': {
+    kind: 'internal',
+    description: 'Context menu surface color, following the page color scheme.',
+  },
+  '--media-context-menu-backdrop': {
+    kind: 'internal',
+    description: 'Context menu backdrop blur and saturation.',
+  },
+  '--media-context-menu-border': {
+    kind: 'internal',
+    description: 'Context menu hairline and separator color.',
+  },
+  '--media-context-menu-foreground': {
+    kind: 'internal',
+    description: 'Context menu text color.',
+  },
+  '--media-context-menu-shadow': {
+    kind: 'internal',
+    description: 'Context menu drop shadow.',
+  },
+  '--media-context-menu-highlight': {
+    kind: 'internal',
+    description: 'Context menu highlighted item background.',
+  },
+  '--media-context-menu-solid': {
+    kind: 'internal',
+    description: 'Opaque Context menu surface that highlighted text contrasts with when no accent color is set.',
+  },
+  '--media-context-menu-muted-foreground': {
+    kind: 'internal',
+    description: 'Context menu icon and secondary text color.',
   },
   '--media-popover-foreground': {
     kind: 'internal',
@@ -450,6 +487,10 @@ export const vars = {
     kind: 'runtime',
     description: 'Animation override supplied by the Skin and consumed by the AirPlay icon.',
   },
+  '--media-context-menu-transform-origin': {
+    kind: 'runtime',
+    description: 'Pointer position within the Context Menu popup, published so the popup scales in from it.',
+  },
   '--media-menu-available-height': {
     kind: 'runtime',
     description: 'Available height published by Menu positioning and consumed by the Skin.',
@@ -512,7 +553,8 @@ export const vars = {
   },
   '--media-video-border-radius': {
     kind: 'runtime',
-    description: 'Resolved radius supplied by the Skin and consumed by light- and shadow-DOM media.',
+    description:
+      'Resolved radius supplied by the Skin and consumed by light- and shadow-DOM media. A length, such as `0px` rather than `0`, as the Skin calculates other radii from it.',
   },
   '--media-volume-fill': {
     kind: 'runtime',

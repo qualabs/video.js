@@ -1,5 +1,6 @@
 import type {
   ErrorLike,
+  MediaDiagnostic,
   MediaCrossOriginType,
   MediaFeatureAvailability,
   MediaStreamType,
@@ -21,7 +22,7 @@ export interface MediaPlaybackState {
    * @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/ended
    */
   ended: boolean;
-  /** Whether playback has started (played or seeked). */
+  /** Whether playback has started for the current source. Seeking without playing does not start it. */
   started: boolean;
   /**
    * Whether playback is stalled waiting for data.
@@ -43,6 +44,12 @@ export interface MediaPlaybackState {
    */
   autoplaying: boolean;
   /**
+   * Whether playback restarts from the beginning when it reaches the end.
+   *
+   * @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/loop
+   */
+  loop: boolean;
+  /**
    * Start playback. Updates `paused` immediately when the media starts.
    *
    * @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play
@@ -54,6 +61,8 @@ export interface MediaPlaybackState {
    * @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/pause
    */
   pause(): void;
+  /** Turn looping on or off. Updates `loop` immediately, since the media fires no event for it. */
+  setLoop(loop: boolean): void;
 }
 
 export interface MediaVolumeState {
@@ -237,6 +246,22 @@ export interface MediaControlsState {
   requestControlsLock(): () => void;
   /** Toggle controls visibility, or force it with `forceShow`. Returns the new `controlsVisible` value. */
   toggleControls(forceShow?: boolean): boolean;
+  /**
+   * Whether the viewer chose to show (`true`) or hide (`false`) the controls, as with a native player's Show controls
+   * menu item and like a media element's `controls`. `undefined` leaves them to the skin, which can hide them until
+   * playback starts. `false` keeps `controlsVisible` false.
+   */
+  controls?: boolean | undefined;
+  /**
+   * Whether the skin hides the controls until playback starts, read from the container's
+   * `--media-controls-before-start` when the player attaches and on each context menu request.
+   */
+  controlsHiddenBeforeStart?: boolean | undefined;
+  /**
+   * Show (`true`) or hide (`false`) the controls; `true` also shows them before playback starts. `undefined` leaves
+   * them to the skin again.
+   */
+  setControls?(controls: boolean | undefined): void;
 }
 
 export interface MediaPlaybackRateState {
@@ -488,4 +513,73 @@ export interface MediaPictureInPictureState {
    * @see https://developer.mozilla.org/en-US/docs/Web/API/Document/exitPictureInPicture
    */
   exitPictureInPicture(): Promise<void>;
+}
+
+export interface MediaStatsState {
+  /** Whether the playback stats panel is open. */
+  statsOpen: boolean;
+  /** Open or close the playback stats panel. */
+  setStatsOpen(open: boolean): void;
+}
+
+/**
+ * How stats read the player, kept out of the stats feature's public state.
+ *
+ * @internal
+ */
+export interface MediaStatsReader {
+  /**
+   * Read the player's figures for debugging. Values change continuously and are not in the store, so a stats panel
+   * reads them each second while open. The first read loads the code that measures them. Resolves to `undefined` while
+   * there's no media to read.
+   */
+  readStats(): Promise<MediaStatsReading | undefined>;
+}
+
+/**
+ * The player's figures for debugging, such as a stats panel shows. Each is measured when read, so a panel measures only
+ * the figures it shows. `undefined` means unknown.
+ *
+ * @internal
+ */
+export interface MediaStatsReading {
+  /** The engine playing the source, such as `hlsjs`, `shaka`, or `browser`. */
+  readonly engine: string | undefined;
+  /** How media data reaches the element: Media Source Extensions, or the browser's own loading. */
+  readonly delivery: 'mse' | 'native' | undefined;
+  readonly sourceUrl: string | undefined;
+  /** Decoded frame width, in pixels. */
+  readonly videoWidth: number | undefined;
+  /** Decoded frame height, in pixels. */
+  readonly videoHeight: number | undefined;
+  /** Frames per second of media time. */
+  readonly frameRate: number | undefined;
+  readonly decodedFrames: number | undefined;
+  readonly droppedFrames: number | undefined;
+  /** Estimated download bandwidth, in bits per second. */
+  readonly bandwidthEstimate: number | undefined;
+  /** Bytes of media downloaded since the source loaded. */
+  readonly bytesLoaded: number | undefined;
+  /** Seconds buffered ahead of the playhead. */
+  readonly bufferAhead: number | undefined;
+  /** Seconds behind the live edge. */
+  readonly liveLatency: number | undefined;
+  /** Seconds behind the live edge the engine aims for. */
+  readonly targetLiveLatency: number | undefined;
+  /** Width of the area the player draws video into, in CSS pixels. */
+  readonly viewportWidth: number | undefined;
+  /** Height of the area the player draws video into, in CSS pixels. */
+  readonly viewportHeight: number | undefined;
+  /** Device pixels per CSS pixel. */
+  readonly pixelRatio: number | undefined;
+  /** Milliseconds from the first play request to the first frame playing. */
+  readonly startupTime: number | undefined;
+  /** Times playback stalled waiting for data after it started, seeks aside. */
+  readonly stalls: number | undefined;
+  /** Seconds spent stalled, counting a stall still in progress. */
+  readonly stallTime: number | undefined;
+  /** The media's engine-specific facts. */
+  readonly diagnostics: readonly MediaDiagnostic[] | undefined;
+  /** Any other figure the media has, such as an engine's own, by property name, when it's a number or a string. */
+  read(name: string): number | string | undefined;
 }

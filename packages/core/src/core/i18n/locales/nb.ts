@@ -24,6 +24,19 @@ export default {
     enter: 'Bilde-i-bilde',
     exit: 'Avslutt bilde-i-bilde',
   },
+  loop: {
+    enable: 'Slå på gjentakelse',
+    disable: 'Slå av gjentakelse',
+  },
+  controls: {
+    show: 'Vis kontroller',
+    hide: 'Skjul kontroller',
+  },
+  stats: {
+    title: 'Statistikk for nerder',
+    show: 'Vis statistikk for nerder',
+    hide: 'Skjul statistikk for nerder',
+  },
   live: {
     playing: 'Spiller direkte',
     seekToEdge: 'Gå til direktesendingen',
@@ -48,11 +61,9 @@ export default {
     elapsedSuffix: '{duration} avspilt tid',
     durationSuffix: '{duration} varighet',
     remainingSuffix: '{duration} igjen',
-    showElapsed: 'Vis avspilt tid, {duration}.',
-    showDuration: 'Vis varighet, {duration}.',
-    showRemaining: 'Vis gjenstående tid, {duration}.',
-    toggleElapsed: 'Bytt mellom avspilt og gjenstående tid.',
-    toggleDuration: 'Bytt mellom varighet og gjenstående tid.',
+    showElapsed: '{time}, {duration}. Vis avspilt tid.',
+    showDuration: '{time}, {duration}. Vis varighet.',
+    showRemaining: '{time}, {duration}. Vis gjenstående tid.',
     position: '{current} av {duration}',
     unknown: 'Mediet er ikke lastet inn, ukjent tid.',
   },
@@ -108,5 +119,6 @@ export default {
     auto: 'Auto',
     autoWithLabel: 'Auto ({label})',
     subtitles: 'Undertekster',
+    loop: 'Gjenta',
   },
 } as const satisfies Translations;
