@@ -306,24 +306,13 @@ class OpenMoqAdapterCore
   }
 
   /**
-   * Always `undefined`: Playa's capture age and encode-to-presentation figures compare the publisher's clock with the
-   * viewer's, so neither is the end-to-end latency a live latency figure claims.
+   * Always `undefined`: engines measure seconds behind the live edge from different references (hls.js from the
+   * playlist's edge on the media timeline, dash.js from the wall clock), and which reference applies to MoQ is open.
    *
    * @internal
    */
   get liveLatency(): number | undefined {
     return undefined;
-  }
-
-  /**
-   * Seconds behind the live edge the publisher asks for, from the catalog's `targetLatency`.
-   *
-   * @internal
-   */
-  get targetLiveLatency(): number | undefined {
-    const targetLatencyMs = this.#readEngineStats()?.targetLatencyMs;
-
-    return targetLatencyMs ? targetLatencyMs / 1000 : undefined;
   }
 
   /**
@@ -344,15 +333,6 @@ class OpenMoqAdapterCore
     return this.#readCanvasStats()?.framesDropped;
   }
 
-  /**
-   * Seconds of video Playa holds ahead of the canvas, in whole groups. On the `<video>` the element's buffer counts.
-   *
-   * @internal
-   */
-  get bufferAhead(): number | undefined {
-    return this.#readCanvasStats()?.videoBufferDepth;
-  }
-
   // On the canvas, the catalog size of the level drawn, which sizes the canvas.
   get videoWidth(): number {
     return (this.#onCanvas ? this.#canvas?.width : this.#video?.videoWidth) ?? 0;
@@ -370,7 +350,8 @@ class OpenMoqAdapterCore
     return this.#onCanvas ? this.#readEngineStats() : undefined;
   }
 
-  // Playa builds a new snapshot on every read, and a stats reading reads several figures in one task.
+  // Playa builds a new snapshot on every read, and a stats reading reads several figures synchronously; the snapshot is
+  // kept until the next microtask.
   #readEngineStats(): EngineStats | undefined {
     const player = this.#player;
     if (!player) return undefined;
@@ -469,7 +450,6 @@ class OpenMoqAdapterCore
     this.#catalogTrack = undefined;
     this.#liveEdgeAnchor = null;
     this.#stall = null;
-    this.#engineStats = undefined;
     this.#stopPausedProgress();
 
     if (player) this.#teardown = player.destroy().catch(noop);
@@ -552,7 +532,9 @@ class OpenMoqAdapterCore
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
     if (this.#failIfCanvasMissing(player, canvas)) return;
 
-    if (canvas) sizeCanvas(canvas, level);
+    if (!canvas || !sizeCanvas(canvas, level)) return;
+
+    if (this.#onCanvas) this.dispatchEvent(new Event('resize'));
   }
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
@@ -732,10 +714,11 @@ function hasResumed(player: Player, stall: Stall): boolean {
 }
 
 // Playa draws each frame scaled to the canvas bitmap and never resizes it. Assigning a dimension clears the bitmap,
-// even when the value is unchanged.
-function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): void {
-  if (canvas.width === width && canvas.height === height) return;
+// even when the value is unchanged. Returns whether the size changed.
+function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): boolean {
+  if (canvas.width === width && canvas.height === height) return false;
 
   canvas.width = width;
   canvas.height = height;
+  return true;
 }

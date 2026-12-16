@@ -183,21 +183,20 @@ async function startPlaying(
   return { state, currentTime };
 }
 
-/** Serves the given figures over the stats of the current Player's engine, and counts the snapshots read. */
+/** Serves the given figures over the stats of the current Player's engine only, and counts the snapshots read. */
 function stubEngineStats(media: OpenMoqAdapter, stats: Partial<EngineStats>) {
   const engine = media.engine?.diagnosticSource;
   if (!engine) throw new Error('No Player to stub.');
 
   const actual = engine.stats;
 
-  return vi.spyOn(Object.getPrototypeOf(engine), 'stats', 'get').mockReturnValue({ ...actual, ...stats });
+  return vi.spyOn(engine, 'stats', 'get').mockReturnValue({ ...actual, ...stats });
 }
 
 function readFigures(media: OpenMoqAdapter) {
-  const { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead } =
-    media;
+  const { bandwidthEstimate, bytesLoaded, liveLatency, decodedFrames, droppedFrames } = media;
 
-  return { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead };
+  return { bandwidthEstimate, bytesLoaded, liveLatency, decodedFrames, droppedFrames };
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -1650,10 +1649,8 @@ describe('OpenMoqAdapter', () => {
       bandwidthEstimate: undefined,
       bytesLoaded: undefined,
       liveLatency: undefined,
-      targetLiveLatency: undefined,
       decodedFrames: undefined,
       droppedFrames: undefined,
-      bufferAhead: undefined,
     };
 
     it('reports no figures before a source loads', () => {
@@ -1670,10 +1667,10 @@ describe('OpenMoqAdapter', () => {
       await startPlaying(media, emit, 'video');
       stubEngineStats(media, STATS);
 
-      expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000, targetLiveLatency: 2 });
+      expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000 });
     });
 
-    it('reports frames, buffer and size from Playa while it draws to the canvas', async () => {
+    it('reports frames and size from Playa while it draws to the canvas, but not its group-based buffer depth', async () => {
       const emit = stubPlaya();
 
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
@@ -1682,28 +1679,39 @@ describe('OpenMoqAdapter', () => {
       await startPlaying(media, emit, 'canvas');
       stubEngineStats(media, STATS);
 
-      expect(readFigures(media)).toEqual({
-        ...NO_FIGURES,
-        bytesLoaded: 500_000,
-        targetLiveLatency: 2,
-        decodedFrames: 240,
-        droppedFrames: 3,
-        bufferAhead: 1.5,
-      });
+      expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000, decodedFrames: 240, droppedFrames: 3 });
+      expect(media).not.toHaveProperty('bufferAhead');
+      expect(media).not.toHaveProperty('targetLiveLatency');
       expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
     });
 
-    it('reports no target latency when the catalog declares none', async () => {
+    it('fires resize when a quality change resizes the canvas', async () => {
       const emit = stubPlaya();
       const media = setup();
+      const onResize = vi.fn();
 
-      await startPlaying(media, emit);
-      stubEngineStats(media, { ...STATS, targetLatencyMs: 0 });
+      await startPlaying(media, emit, 'canvas');
+      media.addEventListener('resize', onResize);
+      emit('qualitychange', { level: level(0, 'video-720p'), auto: false });
+      emit('qualitychange', { level: level(0, 'video-720p'), auto: true });
 
-      expect(media.targetLiveLatency).toBeUndefined();
+      expect(onResize).toHaveBeenCalledOnce();
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
     });
 
-    it('reads one Playa snapshot for the figures read in one task', async () => {
+    it('fires no resize for the hidden canvas while Playa plays through the <video>', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+
+      await startPlaying(media, emit, 'video');
+      media.addEventListener('resize', onResize);
+      emit('qualitychange', { level: level(0, 'video-720p'), auto: false });
+
+      expect(onResize).not.toHaveBeenCalled();
+    });
+
+    it('reads one Playa snapshot for the figures read before the next microtask', async () => {
       const emit = stubPlaya();
       const media = setup();
 
@@ -1721,16 +1729,23 @@ describe('OpenMoqAdapter', () => {
       expect(read).toHaveBeenCalledTimes(2);
     });
 
-    it('reports no figures from a source once it is replaced, until the next one loads', async () => {
+    it('reports no figures from a replaced source, then the figures of the next one', async () => {
       const emit = stubPlaya();
       const media = setup();
 
       await startPlaying(media, emit, 'canvas');
       stubEngineStats(media, STATS);
+      readFigures(media);
       media.source = { ...SOURCE, namespace: 'other' };
 
       expect(readFigures(media)).toEqual(NO_FIGURES);
       expect([media.videoWidth, media.videoHeight]).toEqual([0, 0]);
+
+      await nextEvent(media, 'loadstart');
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
+      stubEngineStats(media, { framesDecoded: 12, framesDropped: 0, bytesReceived: 9_000 });
+
+      expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 9_000, decodedFrames: 12, droppedFrames: 0 });
     });
   });
 });
