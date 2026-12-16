@@ -31,7 +31,7 @@ const status = document.querySelector<HTMLElement>('#status')!;
 const media = document.querySelector('openmoq-video')!;
 const params = new URLSearchParams(location.search);
 const dvr = params.has('dvr');
-let state = 'Not connected.';
+let lastEvent = 'Not connected.';
 
 function field(name: string): HTMLInputElement | HTMLSelectElement {
   return form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!;
@@ -69,8 +69,8 @@ function showStatus(): void {
 
   status.textContent =
     dvr && seekable.length > 0
-      ? `${state} · seekable [${seconds(seekable.start(0))}–${seconds(seekable.end(0))}] · liveEdgeStart ${seconds(media.liveEdgeStart)} · currentTime ${seconds(media.currentTime)}`
-      : state;
+      ? `${lastEvent} · seekable [${seconds(seekable.start(0))}–${seconds(seekable.end(0))}] · liveEdgeStart ${seconds(media.liveEdgeStart)} · currentTime ${seconds(media.currentTime)}`
+      : lastEvent;
 }
 
 for (const [name, fallback] of Object.entries(DEFAULTS)) {
@@ -84,7 +84,7 @@ if (!findDraft(field('v').value)) {
 
 for (const type of ['emptied', 'loadstart', 'loadedmetadata', 'play', 'playing', 'pause', 'ended', 'error']) {
   media.addEventListener(type, () => {
-    state = type;
+    lastEvent = type;
     showStatus();
   });
 }
@@ -101,7 +101,7 @@ form.addEventListener('submit', (event) => {
 });
 document.querySelector('#disconnect')!.addEventListener('click', () => {
   media.source = null;
-  state = 'Not connected.';
+  lastEvent = 'Not connected.';
   showStatus();
 });
 
