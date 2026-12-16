@@ -6,11 +6,19 @@
 //   ns=<namespace>    Defaults to `demo`, the namespace node-relay serves.
 //   v=<draft>         MOQT draft version. Defaults to 18, which node-relay needs.
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
+//   dvr               Shows a time slider and the live window in the status line, for a stream with a media timeline.
+//   warm              Starts from the newest group's first object instead of the next group.
 import '@app/styles.css';
 import '@videojs/html/live-video/player';
 import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
 import '@videojs/html/media/openmoq-video';
+import '@videojs/html/ui/time';
+import '@videojs/html/ui/time-slider';
+import '@videojs/html/ui/slider-track';
+import '@videojs/html/ui/slider-buffer';
+import '@videojs/html/ui/slider-fill';
+import '@videojs/html/ui/slider-thumb';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
@@ -22,6 +30,8 @@ const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const media = document.querySelector('openmoq-video')!;
 const params = new URLSearchParams(location.search);
+const dvr = params.has('dvr');
+let state = 'Not connected.';
 
 function field(name: string): HTMLInputElement | HTMLSelectElement {
   return form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!;
@@ -46,7 +56,21 @@ function connect(): void {
     namespace: field('ns').value.trim(),
     ...(draftVersion && { draftVersion }),
     ...(hash && { certHash: hexToBuffer(hash) }),
+    ...(params.has('warm') && { moqtPlayerConfig: { warmStartCurrentGroup: true } }),
   };
+}
+
+function seconds(value: number): string {
+  return value.toFixed(1);
+}
+
+function showStatus(): void {
+  const { seekable } = media;
+
+  status.textContent =
+    dvr && seekable.length > 0
+      ? `${state} · seekable [${seconds(seekable.start(0))}–${seconds(seekable.end(0))}] · liveEdgeStart ${seconds(media.liveEdgeStart)} · currentTime ${seconds(media.currentTime)}`
+      : state;
 }
 
 for (const [name, fallback] of Object.entries(DEFAULTS)) {
@@ -60,8 +84,15 @@ if (!findDraft(field('v').value)) {
 
 for (const type of ['emptied', 'loadstart', 'loadedmetadata', 'play', 'playing', 'pause', 'ended', 'error']) {
   media.addEventListener(type, () => {
-    status.textContent = type;
+    state = type;
+    showStatus();
   });
+}
+
+if (dvr) {
+  document.querySelector<HTMLElement>('#dvr')!.hidden = false;
+
+  for (const type of ['timeupdate', 'progress', 'seeked']) media.addEventListener(type, showStatus);
 }
 
 form.addEventListener('submit', (event) => {
@@ -70,7 +101,8 @@ form.addEventListener('submit', (event) => {
 });
 document.querySelector('#disconnect')!.addEventListener('click', () => {
   media.source = null;
-  status.textContent = 'Not connected.';
+  state = 'Not connected.';
+  showStatus();
 });
 
 if (params.has('ns')) connect();
