@@ -1,5 +1,12 @@
 import { type Level, Player, type PlayerEventMap, type PlayerOptions, type VideoPresentation } from '@openmoq/playa';
-import { isMediaVolumeCapable, MediaError, MediaReadyState } from '@videojs/media';
+import {
+  isMediaVolumeCapable,
+  MediaError,
+  type MediaLiveLatencyCapability,
+  type MediaNetworkCapability,
+  type MediaPlaybackStatsCapability,
+  MediaReadyState,
+} from '@videojs/media';
 import { createPublicPromise, noop, type PublicPromise } from '@videojs/utils/function';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -193,10 +200,13 @@ function stubEngineStats(media: OpenMoqAdapter, stats: Partial<EngineStats>) {
   return vi.spyOn(engine, 'stats', 'get').mockReturnValue({ ...actual, ...stats });
 }
 
+/** Reads the figures as a stats reader does, through the capabilities, including those the adapter leaves out. */
 function readFigures(media: OpenMoqAdapter) {
-  const { bandwidthEstimate, bytesLoaded, liveLatency, decodedFrames, droppedFrames } = media;
+  const figures: MediaNetworkCapability & MediaLiveLatencyCapability & MediaPlaybackStatsCapability = media;
+  const { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead } =
+    figures;
 
-  return { bandwidthEstimate, bytesLoaded, liveLatency, decodedFrames, droppedFrames };
+  return { bandwidthEstimate, bytesLoaded, liveLatency, targetLiveLatency, decodedFrames, droppedFrames, bufferAhead };
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -1649,8 +1659,10 @@ describe('OpenMoqAdapter', () => {
       bandwidthEstimate: undefined,
       bytesLoaded: undefined,
       liveLatency: undefined,
+      targetLiveLatency: undefined,
       decodedFrames: undefined,
       droppedFrames: undefined,
+      bufferAhead: undefined,
     };
 
     it('reports no figures before a source loads', () => {
@@ -1670,7 +1682,7 @@ describe('OpenMoqAdapter', () => {
       expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000 });
     });
 
-    it('reports frames and size from Playa while it draws to the canvas, but not its group-based buffer depth', async () => {
+    it('reports frames and size from Playa while it draws to the canvas, but not its buffer depth or catalog target', async () => {
       const emit = stubPlaya();
 
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
@@ -1680,8 +1692,6 @@ describe('OpenMoqAdapter', () => {
       stubEngineStats(media, STATS);
 
       expect(readFigures(media)).toEqual({ ...NO_FIGURES, bytesLoaded: 500_000, decodedFrames: 240, droppedFrames: 3 });
-      expect(media).not.toHaveProperty('bufferAhead');
-      expect(media).not.toHaveProperty('targetLiveLatency');
       expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
     });
 
