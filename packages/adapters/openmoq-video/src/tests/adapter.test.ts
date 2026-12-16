@@ -1242,6 +1242,20 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.liveEdgeStart).toBe(13.5);
     });
+
+    it("stays at Playa's newest timeline entry while paused, which Playa stops moving, with the end of seekable", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      await playThenPause(media, emit);
+      vi.advanceTimersByTime(60_000);
+
+      expect(media.liveEdgeStart).toBe(12.5);
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 12.5]]);
+    });
   });
 
   describe('duration', () => {
@@ -1566,6 +1580,29 @@ describe('OpenMoqAdapter', () => {
       media.currentTime = media.seekable.end(0);
 
       expect(seek).toHaveBeenLastCalledWith(13_000);
+    });
+
+    it("returns to Playa's newest entry as it was at the pause for a seek to live while paused", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      stubJump(emit, { jumps: false });
+
+      const { state } = await startPlaying(media, emit);
+
+      media.currentTime = 5;
+      await vi.advanceTimersByTimeAsync(0);
+      state.mockReturnValue('paused');
+      emit('statechange', { state: 'paused' });
+      emit('pause', {});
+      vi.advanceTimersByTime(30_000);
+      media.currentTime = media.seekable.end(0);
+
+      expect(seek).toHaveBeenLastCalledWith(12_500);
     });
 
     it('settles in place for a seek to the end of a media timeline that Playa refuses before any seek', async () => {
