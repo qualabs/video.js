@@ -53,7 +53,7 @@ also ends with a network error: Playa treats the closed session as terminal, so 
 ## Status
 
 The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter seeks only within the live
-window of a stream that publishes an MSF media timeline (verified on CMAF; LOC is being tested), and has no captions.
+window of a stream that publishes an MSF media timeline (verified on CMAF and LOC), and has no captions.
 Its exports are internal and may change without a major release.
 
 ## License
