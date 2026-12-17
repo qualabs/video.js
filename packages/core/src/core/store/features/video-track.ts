@@ -12,7 +12,8 @@ interface AssignedTrackIds {
 
 /**
  * Ids given to tracks the media leaves without one, per media. Keyed by track object, so a track keeps its id when an
- * earlier track is removed. Dropped on `loadstart`, so numbering restarts with each source.
+ * earlier track is removed. Dropped on `loadstart`, so numbering restarts with each source. The prefix keeps them apart
+ * from numeric engine ids.
  */
 const assignedTrackIds = new WeakMap<object, AssignedTrackIds>();
 
@@ -29,7 +30,7 @@ function getTrackValue(media: object, track: VideoTrackLike): string {
   let id = assigned.ids.get(track);
 
   if (isUndefined(id)) {
-    id = String(assigned.next++);
+    id = `vjs-${assigned.next++}`;
     assigned.ids.set(track, id);
   }
 

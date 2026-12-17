@@ -161,7 +161,7 @@ describe('videoTrackFeature', () => {
 
     store.attach({ media, container: null });
 
-    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['0', 'side', '1']);
+    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['vjs-0', 'side', 'vjs-1']);
   });
 
   it('keeps assigned ids when an earlier track is removed', () => {
@@ -175,9 +175,9 @@ describe('videoTrackFeature', () => {
     list.tracks.shift();
     list.dispatchEvent(new Event('removetrack'));
 
-    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['1', '2']);
+    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['vjs-1', 'vjs-2']);
 
-    store.state.selectVideoTrack('2');
+    store.state.selectVideoTrack('vjs-2');
 
     expect(getTracks(media).map((track) => track.selected)).toEqual([false, true]);
   });
@@ -191,7 +191,20 @@ describe('videoTrackFeature', () => {
     (media as unknown as TestMedia).videoTracks = new TestVideoTrackList([createTrack({ selected: true })]);
     media.dispatchEvent(new Event('loadstart'));
 
-    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['0']);
+    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['vjs-0']);
+  });
+
+  it('keeps assigned ids apart from numeric media ids', () => {
+    const media = createMedia([createTrack({ selected: true }), createTrack({ id: '1' }), createTrack({})]);
+    const store = createStore<PlayerTarget>()(videoTrackFeature);
+
+    store.attach({ media, container: null });
+
+    expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['vjs-0', '1', 'vjs-1']);
+
+    store.state.selectVideoTrack('1');
+
+    expect(getTracks(media).map((track) => track.selected)).toEqual([false, true, false]);
   });
 
   it('ignores unknown video track values', () => {
