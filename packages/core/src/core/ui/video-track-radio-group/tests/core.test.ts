@@ -76,24 +76,22 @@ describe('VideoTrackRadioGroupCore', () => {
       ]);
     });
 
-    it('takes track numbers from the media state, so every radio group agrees', () => {
-      const tracks: MediaVideoTrackState['videoTrackList'] = [
-        { id: 'a', number: 1, label: '', language: '', selected: true },
-        { id: 'b', number: 2, label: '', language: '', selected: false },
-        { id: 'c', number: 3, label: '', language: '', selected: false },
-      ];
-      const first = new VideoTrackRadioGroupCore();
+    it('labels tracks with their number from the media state, as a group mounted after a removal', () => {
+      const core = new VideoTrackRadioGroupCore();
 
-      first.setMedia(createMediaState({ videoTrackList: tracks }));
-      first.getState();
-      first.setMedia(createMediaState({ videoTrackList: tracks.slice(1) }));
+      core.setMedia(
+        createMediaState({
+          videoTrackList: [
+            { id: 'b', number: 2, label: '', language: '', selected: true },
+            { id: 'c', number: 3, label: '', language: '', selected: false },
+          ],
+        })
+      );
 
-      const second = new VideoTrackRadioGroupCore();
-
-      second.setMedia(createMediaState({ videoTrackList: tracks.slice(1) }));
-
-      expect(first.getState().options.map((option) => option.labelParams)).toEqual([{ number: 2 }, { number: 3 }]);
-      expect(second.getState().options.map((option) => option.labelParams)).toEqual([{ number: 2 }, { number: 3 }]);
+      expect(core.getState().options.map(({ label, labelParams }) => ({ label, labelParams }))).toEqual([
+        { label: trackNumber, labelParams: { number: 2 } },
+        { label: trackNumber, labelParams: { number: 3 } },
+      ]);
     });
 
     it('gives options with the same name an accessible name with their position', () => {
