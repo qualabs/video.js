@@ -139,6 +139,9 @@ export type {
   TransitionState,
   TransitionStatus,
   UIComponent,
+  VideoTrackRadioGroupOption,
+  VideoTrackRadioGroupProps,
+  VideoTrackRadioGroupState,
   VolumeIndicatorProps,
   VolumeIndicatorState,
   VolumeLevel,
@@ -277,7 +280,9 @@ export type {
   MediaVideoDimensionsEvents,
   MediaVideoRendition,
   MediaVideoRenditionCapability,
+  MediaVideoTrack,
   MediaVideoTrackCapability,
+  MediaVideoTrackState,
   MediaVolumeCapability,
   MediaVolumeEvents,
   MediaVolumeState,
@@ -439,6 +444,7 @@ export { TooltipShortcutElement } from './ui/tooltip/shortcut';
 // Primitives
 export * from './ui/ui-element';
 export { VideoJsVersionElement } from './ui/videojs-version/element';
+export { VideoTrackRadioGroupElement } from './ui/video-track-radio-group/element';
 export { VolumeIndicatorElement } from './ui/volume-indicator/element';
 export { VolumeIndicatorFillElement } from './ui/volume-indicator/fill';
 export { VolumeIndicatorValueElement } from './ui/volume-indicator/value';
