@@ -20,7 +20,7 @@ import { RadioOptionsController } from '../radio-options/controller';
  * and availability with an enclosing menu. An optional `<template>` holding one `<media-menu-radio-item>` customizes
  * each generated item.
  *
- * @experimental
+ * @internal
  */
 export class VideoTrackRadioGroupElement extends MenuRadioGroupElement {
   static override readonly tagName = 'media-video-track-radio-group';
@@ -79,6 +79,7 @@ export class VideoTrackRadioGroupElement extends MenuRadioGroupElement {
   }
 }
 
+/** @internal */
 export namespace VideoTrackRadioGroupElement {
   export type State = VideoTrackRadioGroupState;
 }
