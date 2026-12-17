@@ -17,7 +17,7 @@ import {
 import type { RadioOption, RadioOptionsState } from '../types';
 import { resolveLabel } from '../utils/resolve-label';
 
-/** @experimental */
+/** @internal */
 export interface VideoTrackRadioGroupProps {
   /** Custom label for the options group. */
   label?: Text | string | ((state: VideoTrackRadioGroupState) => Text | string) | undefined;
@@ -30,10 +30,10 @@ export interface VideoTrackRadioGroupProps {
   disabled?: boolean | undefined;
 }
 
-/** @experimental */
+/** @internal */
 export interface VideoTrackRadioGroupOption extends RadioOption {}
 
-/** @experimental */
+/** @internal */
 export interface VideoTrackRadioGroupState extends RadioOptionsState<VideoTrackRadioGroupOption> {}
 
 const kindTexts: Partial<Record<string, Text>> = {

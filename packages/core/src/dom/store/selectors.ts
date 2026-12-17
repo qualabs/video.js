@@ -67,7 +67,7 @@ export const selectTime = createSelector(timeFeature);
 /**
  * Select the video track state (videoTrackList, selectVideoTrack).
  *
- * @experimental
+ * @internal
  */
 export const selectVideoTrack = createSelector(videoTrackFeature);
 /** Select the volume state (volume, muted, setVolume, setMuted). */

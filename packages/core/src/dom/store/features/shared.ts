@@ -25,7 +25,7 @@ export const qualityFeature = asWebFeature(shared.qualityFeature);
 export const sourceFeature = asWebFeature(shared.sourceFeature);
 export const streamTypeFeature = asWebFeature(shared.streamTypeFeature);
 export const timeFeature = asWebFeature(shared.timeFeature);
-/** @experimental */
+/** @internal */
 export const videoTrackFeature = asWebFeature(shared.videoTrackFeature);
 export const metadataFeature = asWebFeature(shared.metadataFeature);
 export const playbackRateFeature = asWebFeature(shared.playbackRateFeature);

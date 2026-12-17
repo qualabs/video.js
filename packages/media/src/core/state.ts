@@ -327,7 +327,7 @@ export interface MediaAudioTrackState {
   selectAudioTrack(id: string): void;
 }
 
-/** @experimental */
+/** @internal */
 export interface MediaVideoTrack {
   /** Track id, used by `selectVideoTrack`. */
   id: string;
@@ -337,7 +337,7 @@ export interface MediaVideoTrack {
   selected: boolean;
 }
 
-/** @experimental */
+/** @internal */
 export interface MediaVideoTrackState {
   /** Video tracks available for manual track selection. */
   videoTrackList: MediaVideoTrack[];
