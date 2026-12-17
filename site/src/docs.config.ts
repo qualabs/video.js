@@ -230,6 +230,7 @@ export const sidebar: Sidebar = [
           { slug: 'reference/components/tiktok-video' },
           { slug: 'reference/components/twitch-video' },
           { slug: 'reference/components/video' },
+          { slug: 'reference/components/vidyard-video' },
           { slug: 'reference/components/vimeo-video' },
           { slug: 'reference/components/wistia-video' },
           { slug: 'reference/components/youtube-video' },
@@ -255,6 +256,8 @@ export const sidebar: Sidebar = [
           { slug: 'reference/components/pip-button' },
           { slug: 'reference/components/captions-button' },
           { slug: 'reference/components/playback-rate-button' },
+          { slug: 'reference/components/loop-button' },
+          { slug: 'reference/components/show-controls-button' },
           { slug: 'reference/components/live-button' },
           { slug: 'reference/components/airplay-button' },
           { slug: 'reference/components/cast-button' },
@@ -273,9 +276,10 @@ export const sidebar: Sidebar = [
       {
         sidebarLabel: 'Menus',
         llmsDescription:
-          'API reference for menus, popovers, and the radio groups that pick tracks, quality, and speed.',
+          'API reference for menus, the context menu, popovers, and the radio groups that pick tracks, quality, and speed.',
         contents: [
           { slug: 'reference/components/menu' },
+          { slug: 'reference/components/context-menu' },
           { slug: 'reference/components/popover' },
           { slug: 'reference/components/volume-popover' },
           { slug: 'reference/components/audio-track-radio-group' },
@@ -297,6 +301,7 @@ export const sidebar: Sidebar = [
           { slug: 'reference/components/seek-indicator' },
           { slug: 'reference/components/status-indicator' },
           { slug: 'reference/components/volume-indicator' },
+          { slug: 'reference/components/videojs-version' },
         ],
       },
       {
