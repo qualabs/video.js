@@ -64,7 +64,7 @@ export class VideoTrackRadioGroupElement extends MenuRadioGroupElement {
     if (media) {
       this.#core.setProps({ formatTrack: this.formatTrack, disabled: this.disabled, label: this.label });
       this.#core.setMedia(media);
-      state = this.#core.getState();
+      state = this.#core.getState(this.#i18n.value);
 
       this.applyDefaultAriaLabel(translateText(this.#core.getLabel(state), this.#i18n.value));
       this.#options.sync(state, this.#i18n.value, this.#i18n.locale);

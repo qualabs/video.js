@@ -1,6 +1,7 @@
 import type { MediaVideoTrackState } from '@videojs/media';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
+import { createTranslator } from '../../../i18n';
 import type { VideoTrackRadioGroupState } from '../core';
 import { VideoTrackRadioGroupCore } from '../core';
 
@@ -149,20 +150,25 @@ describe('VideoTrackRadioGroupCore', () => {
       );
     });
 
-    it('uses track ids as option values', () => {
+    it('tells options apart by their translated names', () => {
       const core = new VideoTrackRadioGroupCore();
+      const translator = createTranslator({ 'menu.captions': 'Untertitel', 'menu.subtitles': 'Untertitel' }, 'de');
 
       core.setMedia(
         createMediaState({
           videoTrackList: [
-            { id: 'cam-a', label: 'A', language: '', selected: false },
-            { id: 'cam-b', label: 'B', language: '', selected: true },
+            { id: '0', kind: 'captions', label: '', language: '', selected: true },
+            { id: '1', kind: 'subtitles', label: '', language: '', selected: false },
+            { id: '2', label: 'Front', language: '', selected: false },
           ],
         })
       );
 
-      expect(core.getState().options.map((option) => option.value)).toEqual(['cam-a', 'cam-b']);
-      expect(core.getState().value).toBe('cam-b');
+      expect(core.getState(translator).options.map((option) => option.ariaLabelParams)).toEqual([
+        { label: 'Untertitel', position: 1 },
+        { label: 'Untertitel', position: 2 },
+        undefined,
+      ]);
     });
 
     it('has no value when no track is selected', () => {

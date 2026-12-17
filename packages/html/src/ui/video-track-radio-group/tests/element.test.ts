@@ -207,20 +207,29 @@ describe('VideoTrackRadioGroupElement', () => {
     });
   });
 
-  it('gives items with the same name distinct accessible names', async () => {
+  it('gives items with the same translated name distinct accessible names', async () => {
+    registerI18n('x-test-video', {
+      'menu.captions': 'Untertitel',
+      'menu.subtitles': 'Untertitel',
+      'menu.trackPosition': '{label}, {position}',
+    });
     const { menu, options } = setup({
+      locale: 'x-test-video',
       videoTrackList: [
-        { id: '0', label: 'Camera', language: '', selected: true },
-        { id: '1', label: 'Camera', language: '', selected: false },
+        { id: '0', kind: 'captions', label: '', language: '', selected: true },
+        { id: '1', kind: 'subtitles', label: '', language: '', selected: false },
         { id: '2', label: 'Stage', language: '', selected: false },
       ],
     });
 
     await waitForMenu(menu, options);
 
-    const items = [...menu.querySelectorAll<MenuRadioItemElement>(MenuRadioItemElement.tagName)];
+    await waitForAssertion(() => {
+      const items = [...menu.querySelectorAll<MenuRadioItemElement>(MenuRadioItemElement.tagName)];
 
-    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Camera (1)', 'Camera (2)', null]);
+      expect(items.map((item) => item.textContent)).toEqual(['Untertitel', 'Untertitel', 'Stage']);
+      expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Untertitel, 1', 'Untertitel, 2', null]);
+    });
   });
 
   it('hides with fewer than two tracks', async () => {

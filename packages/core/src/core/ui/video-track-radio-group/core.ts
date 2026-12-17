@@ -4,7 +4,7 @@ import { defaults } from '@videojs/utils/object';
 import { isUndefined } from '@videojs/utils/predicate';
 import type { NonNullableObject } from '@videojs/utils/types';
 
-import { resolveText, type Text, translateText } from '../../i18n';
+import { resolveText, type Text, type Translator, translateText } from '../../i18n';
 import {
   captionsText,
   commentaryText,
@@ -22,8 +22,8 @@ export interface VideoTrackRadioGroupProps {
   /** Custom label for the options group. */
   label?: Text | string | ((state: VideoTrackRadioGroupState) => Text | string) | undefined;
   /**
-   * Custom formatter for visible track labels. A returned text can use the `{number}` placeholder, which holds a number
-   * that stays the same for the track while the source is loaded.
+   * Custom formatter for visible track labels. A returned `Text` can use the `{number}` placeholder, which holds a
+   * number that stays the same for the track while the source is loaded.
    */
   formatTrack?: ((track: MediaVideoTrack) => Text | string) | undefined;
   /** Whether video track selection is disabled. */
@@ -50,11 +50,6 @@ function formatTrackLabel(track: MediaVideoTrack): Text | string {
   if (kindText) return kindText;
 
   return trackNumberText;
-}
-
-/** What tells two option names apart: a literal label, or a text's key with its English default filled in. */
-function getNameKey(label: Text | string, number: number): string {
-  return typeof label === 'string' ? label : `${label.key}:${translateText(label, { number })}`;
 }
 
 /** @internal */
@@ -109,11 +104,15 @@ export class VideoTrackRadioGroupCore {
     this.#media = media;
   }
 
-  getState(): VideoTrackRadioGroupState {
+  /**
+   * @param translator - Translator of the rendered locale. Options are told apart by the names it renders; without one,
+   *   by their English names.
+   */
+  getState(translator?: Translator): VideoTrackRadioGroupState {
     const media = this.#media!;
     const tracks = media.videoTrackList;
     const selected = tracks.find((track) => track.selected);
-    const options = this.#getOptions(tracks);
+    const options = this.#getOptions(tracks, translator);
     const availability: VideoTrackRadioGroupState['availability'] = options.length > 1 ? 'available' : 'unavailable';
 
     this.state.patch({
@@ -161,24 +160,20 @@ export class VideoTrackRadioGroupCore {
   }
 
   /** Options that would share a name get an accessible name with their position, so each one can be told apart. */
-  #getOptions(tracks: readonly MediaVideoTrack[]): VideoTrackRadioGroupOption[] {
+  #getOptions(tracks: readonly MediaVideoTrack[], translator: Translator | undefined): VideoTrackRadioGroupOption[] {
     const numbers = this.#getTrackNumbers(tracks);
     const labels = tracks.map((track) => this.getTrackLabel(track));
-    const nameKeys = labels.map((label, index) => getNameKey(label, numbers[index]!));
+    const names = labels.map((label, index) => translateText(label, translator, { number: numbers[index]! }));
 
     return tracks.map((track, index) => {
-      const label = labels[index]!;
-      const labelParams = { number: numbers[index]! };
-      const isDuplicate = nameKeys.indexOf(nameKeys[index]!) !== nameKeys.lastIndexOf(nameKeys[index]!);
+      const name = names[index]!;
+      const isDuplicate = names.indexOf(name) !== names.lastIndexOf(name);
 
       return {
         value: track.id,
-        label,
-        labelParams,
-        ...(isDuplicate && {
-          ariaLabel: trackPositionText,
-          ariaLabelParams: { label: translateText(label, labelParams), position: index + 1 },
-        }),
+        label: labels[index]!,
+        labelParams: { number: numbers[index]! },
+        ...(isDuplicate && { ariaLabel: trackPositionText, ariaLabelParams: { label: name, position: index + 1 } }),
         disabled: false,
       };
     });
