@@ -8,8 +8,10 @@
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
 //   dvr               Shows a time slider and the live window in the status line, for a stream with a media timeline.
 //   warm              Starts from the newest group's first object instead of the next group.
+//   debug             Shows the debug overlay below the player.
+//   stats             Opens the stats panel on load.
 import '@app/styles.css';
-import '@videojs/html/live-video/player';
+import './player';
 import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
 import '@videojs/html/media/openmoq-video';
@@ -19,16 +21,25 @@ import '@videojs/html/ui/slider-track';
 import '@videojs/html/ui/slider-buffer';
 import '@videojs/html/ui/slider-fill';
 import '@videojs/html/ui/slider-thumb';
+import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
+import { toPlayaDiagnostics, toPlayaFigureDiagnostics } from '@app/shared/openmoq/playa-diagnostics';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
+
+import type { OpenMoqVideoPlayerElement } from './player';
 
 const DEFAULTS = { url: 'https://127.0.0.1:4433/moq', ns: 'demo', v: '18', hash: '' };
 const DRAFTS: readonly Draft[] = [14, 16, 18, 22];
+const html = String.raw;
 
 type Draft = NonNullable<OpenMoqSource['draftVersion']>;
+
+customElements.define(OpenMoqDebugOverlayElement.tagName, OpenMoqDebugOverlayElement);
+customElements.define(OpenMoqCatalogPanelElement.tagName, OpenMoqCatalogPanelElement);
 
 const form = document.querySelector<HTMLFormElement>('#connect')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const media = document.querySelector('openmoq-video')!;
+const player = document.querySelector<OpenMoqVideoPlayerElement>('openmoq-video-player')!;
 const params = new URLSearchParams(location.search);
 const dvr = params.has('dvr');
 let lastEvent = 'Not connected.';
@@ -45,6 +56,26 @@ function hexToBuffer(hex: string): ArrayBuffer {
 
 function findDraft(value: string): Draft | undefined {
   return DRAFTS.find((draft) => `${draft}` === value);
+}
+
+function showDebug(): void {
+  const toggle = document.querySelector<HTMLButtonElement>('#debug')!;
+
+  document.querySelector('openmoq-video-player')!.insertAdjacentHTML(
+    'beforeend',
+    html`
+      <openmoq-debug-overlay class="mt-4 flex flex-col gap-4 rounded border bg-white p-4 text-sm">
+        <openmoq-catalog-panel class="flex flex-col gap-4"></openmoq-catalog-panel>
+      </openmoq-debug-overlay>
+    `
+  );
+  const overlay = document.querySelector<OpenMoqDebugOverlayElement>(OpenMoqDebugOverlayElement.tagName)!;
+
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    overlay.hidden = !overlay.hidden;
+    toggle.ariaPressed = String(!overlay.hidden);
+  });
 }
 
 function connect(): void {
@@ -104,5 +135,14 @@ document.querySelector('#disconnect')!.addEventListener('click', () => {
   lastEvent = 'Not connected.';
   showStatus();
 });
+
+// The stats panel lists these after its own figures, read from the Playa slices of the debug overlay.
+Object.defineProperty(media, 'diagnostics', {
+  get: () => [...toPlayaDiagnostics(player.store.state), ...toPlayaFigureDiagnostics(player.store.state)],
+});
+
+if (params.has('debug')) showDebug();
+
+if (params.has('stats')) player.store.state.setStatsOpen(true);
 
 if (params.has('ns')) connect();
