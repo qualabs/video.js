@@ -120,5 +120,10 @@ export default {
     autoWithLabel: 'Awtomatig ({label})',
     subtitles: 'Isdeitlau',
     loop: 'Dolen',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

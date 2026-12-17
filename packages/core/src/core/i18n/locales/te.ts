@@ -118,5 +118,10 @@ export default {
     autoWithLabel: 'ఆటో ({label})',
     subtitles: 'ఉపశీర్షికలు',
     loop: 'లూప్',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

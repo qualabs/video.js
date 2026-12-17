@@ -10,6 +10,7 @@ import {
   isMediaPlaying,
   isMediaRemotePlaybackCapable,
   isMediaTextTrackCapable,
+  isMediaVideoTrackCapable,
 } from '../predicate';
 
 describe('getTimeRangeEnd', () => {
@@ -106,6 +107,16 @@ describe('isMediaTextTrackCapable', () => {
 
   it('accepts defined text tracks', () => {
     expect(isMediaTextTrackCapable({ textTracks: Object.assign(new EventTarget(), { length: 0 }) })).toBe(true);
+  });
+});
+
+describe('isMediaVideoTrackCapable', () => {
+  it('rejects media that opts out with undefined video tracks', () => {
+    expect(isMediaVideoTrackCapable({ videoTracks: undefined })).toBe(false);
+  });
+
+  it('accepts defined video tracks', () => {
+    expect(isMediaVideoTrackCapable({ videoTracks: Object.assign(new EventTarget(), { length: 0 }) })).toBe(true);
   });
 });
 

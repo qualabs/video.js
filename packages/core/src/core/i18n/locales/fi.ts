@@ -118,5 +118,10 @@ export default {
     autoWithLabel: 'Automaattinen ({label})',
     subtitles: 'Tekstitykset',
     loop: 'Silmukka',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

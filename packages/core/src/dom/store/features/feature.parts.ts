@@ -14,6 +14,7 @@ import {
   sourceFeature,
   streamTypeFeature,
   timeFeature,
+  videoTrackFeature,
 } from './shared';
 import { statsFeature } from './stats';
 import { textCuesFeature } from './text-cues';
@@ -42,5 +43,6 @@ export {
   textCuesFeature as textCues,
   textTrackFeature as textTrack,
   timeFeature as time,
+  videoTrackFeature as videoTrack,
   volumeFeature as volume,
 };

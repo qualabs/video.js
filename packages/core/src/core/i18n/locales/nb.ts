@@ -120,5 +120,10 @@ export default {
     autoWithLabel: 'Auto ({label})',
     subtitles: 'Undertekster',
     loop: 'Gjenta',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

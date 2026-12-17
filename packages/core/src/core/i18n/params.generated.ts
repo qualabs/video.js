@@ -80,4 +80,9 @@ export interface TranslationParams {
   'menu.autoWithLabel': { label: string | number };
   'menu.subtitles': never;
   'menu.loop': never;
+  'menu.video': never;
+  'menu.trackNumber': { number: string | number };
+  'menu.trackPosition': { label: string | number; position: string | number };
+  'menu.signLanguage': never;
+  'menu.commentary': never;
 }

@@ -134,6 +134,7 @@ export const reactComponentTarget: ComponentTarget<CoreSchema> = defineComponent
           },
         },
         'audio-track-option': optionTemplate,
+        'video-track-option': optionTemplate,
         'playback-rate-option': optionTemplate,
         'captions-option': {
           ...optionTemplate,

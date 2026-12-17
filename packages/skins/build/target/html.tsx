@@ -45,6 +45,9 @@ const componentParts: ComponentPartNameMap = {
   CaptionsRadioGroup: {
     Options: 'CaptionsRadioGroup',
   },
+  VideoTrackRadioGroup: {
+    Options: 'VideoTrackRadioGroup',
+  },
   Menu: {
     Root: 'Menu',
     Trigger: 'MenuItem',
@@ -230,6 +233,10 @@ export const htmlComponentTarget: ComponentTarget<CoreSchema> = defineComponentT
           Root: unwrap(),
           Value: ({ props }) => <Span data-part="value" {...props} />,
         },
+        VideoTrackRadioGroup: {
+          Root: unwrap(),
+          Value: ({ props }) => <Span data-part="value" {...props} />,
+        },
         Menu: ({ props, parts, id }) => {
           const popup = parts.Popup?.one();
           const trigger = parts.Trigger.one();
@@ -356,6 +363,7 @@ export const htmlComponentTarget: ComponentTarget<CoreSchema> = defineComponentT
           },
         },
         'audio-track-option': optionTemplate,
+        'video-track-option': optionTemplate,
         'playback-rate-option': optionTemplate,
         'captions-option': {
           ...optionTemplate,

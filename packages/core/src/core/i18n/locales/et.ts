@@ -119,5 +119,10 @@ export default {
     autoWithLabel: 'Automaatne ({label})',
     subtitles: 'Subtiitrid',
     loop: 'Kordus',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

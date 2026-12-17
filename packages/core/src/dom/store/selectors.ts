@@ -20,6 +20,7 @@ import {
   sourceFeature,
   streamTypeFeature,
   timeFeature,
+  videoTrackFeature,
 } from './features/shared';
 import { getStatsReader, statsFeature } from './features/stats';
 import { textCuesFeature } from './features/text-cues';
@@ -72,6 +73,12 @@ export const selectTextCues = createSelector(textCuesFeature);
 export const selectTextTrack = createSelector(textTrackFeature);
 /** Select the time state (currentTime, duration, seek). */
 export const selectTime = createSelector(timeFeature);
+/**
+ * Select the video track state (videoTrackList, selectVideoTrack).
+ *
+ * @internal
+ */
+export const selectVideoTrack = createSelector(videoTrackFeature);
 /** Select the volume state (volume, muted, setVolume, setMuted). */
 export const selectVolume = createSelector(volumeFeature);
 

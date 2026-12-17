@@ -118,5 +118,10 @@ export default {
     autoWithLabel: 'Avtomatik ({label})',
     subtitles: 'Altyazılar',
     loop: 'Təkrarla',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

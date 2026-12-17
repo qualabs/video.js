@@ -120,5 +120,10 @@ export default {
     autoWithLabel: 'Αυτόματα ({label})',
     subtitles: 'Υπότιτλοι',
     loop: 'Επανάληψη',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;
