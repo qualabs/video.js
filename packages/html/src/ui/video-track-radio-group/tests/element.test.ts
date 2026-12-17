@@ -55,8 +55,8 @@ async function waitForAssertion(assertion: () => void): Promise<void> {
 
 function createVideoTrackStore({
   videoTrackList = [
-    { id: '0', kind: 'main', label: 'Front', language: '', selected: true },
-    { id: '1', kind: 'alternative', label: 'Side', language: '', selected: false },
+    { id: '0', number: 1, kind: 'main', label: 'Front', language: '', selected: true },
+    { id: '1', number: 2, kind: 'alternative', label: 'Side', language: '', selected: false },
   ],
   selectVideoTrack = vi.fn(),
 }: {
@@ -166,8 +166,8 @@ describe('VideoTrackRadioGroupElement', () => {
     const { menu, options } = setup({
       locale: 'x-test-video',
       videoTrackList: [
-        { id: '0', label: '', language: '', selected: true },
-        { id: '1', kind: 'sign', label: '', language: '', selected: false },
+        { id: '0', number: 1, label: '', language: '', selected: true },
+        { id: '1', number: 2, kind: 'sign', label: '', language: '', selected: false },
       ],
     });
 
@@ -192,8 +192,8 @@ describe('VideoTrackRadioGroupElement', () => {
     const { menu, options } = setup({
       locale: 'x-test-video',
       videoTrackList: [
-        { id: '0', label: 'Default', language: '', selected: true },
-        { id: '1', label: 'Side', language: '', selected: false },
+        { id: '0', number: 1, label: 'Default', language: '', selected: true },
+        { id: '1', number: 2, label: 'Side', language: '', selected: false },
       ],
     });
 
@@ -216,9 +216,9 @@ describe('VideoTrackRadioGroupElement', () => {
     const { menu, options } = setup({
       locale: 'x-test-video',
       videoTrackList: [
-        { id: '0', kind: 'captions', label: '', language: '', selected: true },
-        { id: '1', kind: 'subtitles', label: '', language: '', selected: false },
-        { id: '2', label: 'Stage', language: '', selected: false },
+        { id: '0', number: 1, kind: 'captions', label: '', language: '', selected: true },
+        { id: '1', number: 2, kind: 'subtitles', label: '', language: '', selected: false },
+        { id: '2', number: 3, label: 'Stage', language: '', selected: false },
       ],
     });
 
@@ -234,7 +234,7 @@ describe('VideoTrackRadioGroupElement', () => {
 
   it('hides with fewer than two tracks', async () => {
     const { menu, options } = setup({
-      videoTrackList: [{ id: '0', label: 'Front', language: '', selected: true }],
+      videoTrackList: [{ id: '0', number: 1, label: 'Front', language: '', selected: true }],
     });
 
     await waitForMenu(menu, options);

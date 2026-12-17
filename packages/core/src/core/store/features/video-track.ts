@@ -5,41 +5,62 @@ import { isUndefined } from '@videojs/utils/predicate';
 
 import { definePlayerFeature } from '../../feature';
 
-interface AssignedTrackIds {
+interface SourceTracks {
   readonly ids: WeakMap<VideoTrackLike, string>;
-  next: number;
+  readonly numbers: Map<string, number>;
+  nextId: number;
 }
 
 /**
- * Ids given to tracks the media leaves without one, per media. Keyed by track object, so a track keeps its id when an
- * earlier track is removed. Dropped on `loadstart`, so numbering restarts with each source. The prefix keeps them apart
- * from numeric engine ids.
+ * Per media, the ids given to tracks the media leaves without one and the number of each track id. Ids are keyed by
+ * track object, so a track keeps its id when an earlier track is removed. Dropped on `loadstart`, so ids and numbers
+ * restart with each source. The id prefix keeps assigned ids apart from numeric engine ids.
  */
-const assignedTrackIds = new WeakMap<object, AssignedTrackIds>();
+const sourceTracks = new WeakMap<object, SourceTracks>();
+
+function getSourceTracks(media: object): SourceTracks {
+  let tracks = sourceTracks.get(media);
+
+  if (!tracks) {
+    tracks = { ids: new WeakMap(), numbers: new Map(), nextId: 0 };
+    sourceTracks.set(media, tracks);
+  }
+
+  return tracks;
+}
 
 function getTrackValue(media: object, track: VideoTrackLike): string {
   if (track.id) return track.id;
 
-  let assigned = assignedTrackIds.get(media);
-
-  if (!assigned) {
-    assigned = { ids: new WeakMap(), next: 0 };
-    assignedTrackIds.set(media, assigned);
-  }
-
-  let id = assigned.ids.get(track);
+  const tracks = getSourceTracks(media);
+  let id = tracks.ids.get(track);
 
   if (isUndefined(id)) {
-    id = `vjs-${assigned.next++}`;
-    assigned.ids.set(track, id);
+    id = `vjs-${tracks.nextId++}`;
+    tracks.ids.set(track, id);
   }
 
   return id;
 }
 
+function getTrackNumber(media: object, id: string): number {
+  const { numbers } = getSourceTracks(media);
+  let number = numbers.get(id);
+
+  if (isUndefined(number)) {
+    number = numbers.size + 1;
+    numbers.set(id, number);
+  }
+
+  return number;
+}
+
 function toMediaTrack(media: object, track: VideoTrackLike): MediaVideoTrack {
+  const id = getTrackValue(media, track);
+
   return {
-    id: getTrackValue(media, track),
+    id,
+    number: getTrackNumber(media, id),
     ...(track.kind !== undefined && { kind: track.kind }),
     label: track.label,
     language: track.language,
@@ -107,7 +128,7 @@ export const videoTrackFeature = definePlayerFeature({
       media,
       'loadstart',
       () => {
-        assignedTrackIds.delete(media);
+        sourceTracks.delete(media);
         bind();
       },
       { signal }

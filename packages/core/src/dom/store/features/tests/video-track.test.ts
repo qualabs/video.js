@@ -66,8 +66,8 @@ describe('videoTrackFeature', () => {
     store.attach({ media, container: null });
 
     expect(store.state.videoTrackList).toEqual([
-      { id: 'front', kind: 'main', label: 'Front', language: '', selected: true },
-      { id: 'side', kind: 'alternative', label: 'Side', language: '', selected: false },
+      { id: 'front', number: 1, kind: 'main', label: 'Front', language: '', selected: true },
+      { id: 'side', number: 2, kind: 'alternative', label: 'Side', language: '', selected: false },
     ]);
   });
 
@@ -84,14 +84,16 @@ describe('videoTrackFeature', () => {
     (media as unknown as TestMedia).videoTracks = list;
     media.dispatchEvent(new Event('loadstart'));
 
-    expect(store.state.videoTrackList).toEqual([{ id: 'front', label: 'Front', language: '', selected: true }]);
+    expect(store.state.videoTrackList).toEqual([
+      { id: 'front', number: 1, label: 'Front', language: '', selected: true },
+    ]);
 
     list.tracks.push(createTrack({ id: 'side', label: 'Side' }));
     list.dispatchEvent(new Event('addtrack'));
 
     expect(store.state.videoTrackList).toEqual([
-      { id: 'front', label: 'Front', language: '', selected: true },
-      { id: 'side', label: 'Side', language: '', selected: false },
+      { id: 'front', number: 1, label: 'Front', language: '', selected: true },
+      { id: 'side', number: 2, label: 'Side', language: '', selected: false },
     ]);
   });
 
@@ -205,6 +207,49 @@ describe('videoTrackFeature', () => {
     store.state.selectVideoTrack('1');
 
     expect(getTracks(media).map((track) => track.selected)).toEqual([false, true, false]);
+  });
+
+  it('keeps track numbers while the source is loaded', () => {
+    const media = createMedia([createTrack({ id: 'a', selected: true }), createTrack({ id: 'b' }), createTrack({})]);
+    const store = createStore<PlayerTarget>()(videoTrackFeature);
+
+    store.attach({ media, container: null });
+
+    const list = (media as unknown as TestMedia).videoTracks!;
+    const [first] = list.tracks.splice(0, 1);
+
+    list.dispatchEvent(new Event('removetrack'));
+    list.tracks.push(createTrack({ id: 'd' }), first!);
+    list.dispatchEvent(new Event('addtrack'));
+
+    expect(store.state.videoTrackList.map(({ id, number }) => ({ id, number }))).toEqual([
+      { id: 'b', number: 2 },
+      { id: 'vjs-0', number: 3 },
+      { id: 'd', number: 4 },
+      { id: 'a', number: 1 },
+    ]);
+  });
+
+  it('restarts track numbers on loadstart when ids repeat across sources', () => {
+    const media = createMedia([
+      createTrack({ id: 'cam1', selected: true }),
+      createTrack({ id: 'cam2' }),
+      createTrack({ id: 'cam3' }),
+    ]);
+    const store = createStore<PlayerTarget>()(videoTrackFeature);
+
+    store.attach({ media, container: null });
+
+    (media as unknown as TestMedia).videoTracks = new TestVideoTrackList([
+      createTrack({ id: 'cam3', selected: true }),
+      createTrack({ id: 'cam4' }),
+    ]);
+    media.dispatchEvent(new Event('loadstart'));
+
+    expect(store.state.videoTrackList.map(({ id, number }) => ({ id, number }))).toEqual([
+      { id: 'cam3', number: 1 },
+      { id: 'cam4', number: 2 },
+    ]);
   });
 
   it('ignores unknown video track values', () => {

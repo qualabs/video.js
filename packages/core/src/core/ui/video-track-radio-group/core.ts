@@ -1,7 +1,6 @@
 import type { MediaVideoTrack, MediaVideoTrackState } from '@videojs/media';
 import { createState } from '@videojs/store';
 import { defaults } from '@videojs/utils/object';
-import { isUndefined } from '@videojs/utils/predicate';
 import type { NonNullableObject } from '@videojs/utils/types';
 
 import { resolveText, type Text, type Translator, translateText } from '../../i18n';
@@ -21,10 +20,7 @@ import { resolveLabel } from '../utils/resolve-label';
 export interface VideoTrackRadioGroupProps {
   /** Custom label for the options group. */
   label?: Text | string | ((state: VideoTrackRadioGroupState) => Text | string) | undefined;
-  /**
-   * Custom formatter for visible track labels. A returned `Text` can use the `{number}` placeholder, which holds a
-   * number that stays the same for the track while the source is loaded.
-   */
+  /** Custom formatter for visible track labels. A returned `Text` can use the `{number}` placeholder for `track.number`. */
   formatTrack?: ((track: MediaVideoTrack) => Text | string) | undefined;
   /** Whether video track selection is disabled. */
   disabled?: boolean | undefined;
@@ -71,7 +67,6 @@ export class VideoTrackRadioGroupCore {
 
   #props = { ...VideoTrackRadioGroupCore.defaultProps };
   #media: MediaVideoTrackState | null = null;
-  #trackNumbers = new Map<string, number>();
 
   constructor(props?: VideoTrackRadioGroupProps) {
     if (props) this.setProps(props);
@@ -140,30 +135,10 @@ export class VideoTrackRadioGroupCore {
     this.select(media, value);
   }
 
-  /**
-   * Number tracks in the order they first appear, so a track keeps its number when others are added or removed. A list
-   * with no known track belongs to a new source, so numbering restarts.
-   */
-  #getTrackNumbers(tracks: readonly MediaVideoTrack[]): number[] {
-    if (!tracks.some((track) => this.#trackNumbers.has(track.id))) this.#trackNumbers.clear();
-
-    return tracks.map((track) => {
-      let number = this.#trackNumbers.get(track.id);
-
-      if (isUndefined(number)) {
-        number = this.#trackNumbers.size + 1;
-        this.#trackNumbers.set(track.id, number);
-      }
-
-      return number;
-    });
-  }
-
   /** Options that would share a name get an accessible name with their position, so each one can be told apart. */
   #getOptions(tracks: readonly MediaVideoTrack[], translator: Translator | undefined): VideoTrackRadioGroupOption[] {
-    const numbers = this.#getTrackNumbers(tracks);
     const labels = tracks.map((track) => this.getTrackLabel(track));
-    const names = labels.map((label, index) => translateText(label, translator, { number: numbers[index]! }));
+    const names = tracks.map((track, index) => translateText(labels[index]!, translator, { number: track.number }));
 
     return tracks.map((track, index) => {
       const name = names[index]!;
@@ -172,7 +147,7 @@ export class VideoTrackRadioGroupCore {
       return {
         value: track.id,
         label: labels[index]!,
-        labelParams: { number: numbers[index]! },
+        labelParams: { number: track.number },
         ...(isDuplicate && { ariaLabel: trackPositionText, ariaLabelParams: { label: name, position: index + 1 } }),
         disabled: false,
       };

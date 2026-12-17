@@ -8,8 +8,8 @@ import { VideoTrackRadioGroupCore } from '../core';
 function createMediaState(overrides: Partial<MediaVideoTrackState> = {}): MediaVideoTrackState {
   return {
     videoTrackList: [
-      { id: 'front', kind: 'main', label: 'Front', language: '', selected: true },
-      { id: 'side', kind: 'alternative', label: 'Side', language: '', selected: false },
+      { id: 'front', number: 1, kind: 'main', label: 'Front', language: '', selected: true },
+      { id: 'side', number: 2, kind: 'alternative', label: 'Side', language: '', selected: false },
     ],
     selectVideoTrack: vi.fn(),
     ...overrides,
@@ -56,12 +56,12 @@ describe('VideoTrackRadioGroupCore', () => {
       core.setMedia(
         createMediaState({
           videoTrackList: [
-            { id: '0', kind: 'main', label: '', language: 'en', selected: true },
-            { id: '1', kind: 'sign', label: '', language: '', selected: false },
-            { id: '2', kind: 'commentary', label: '', language: '', selected: false },
-            { id: '3', kind: 'captions', label: '', language: '', selected: false },
-            { id: '4', kind: 'subtitles', label: '', language: '', selected: false },
-            { id: '5', kind: 'alternative', label: '', language: '', selected: false },
+            { id: '0', number: 1, kind: 'main', label: '', language: 'en', selected: true },
+            { id: '1', number: 2, kind: 'sign', label: '', language: '', selected: false },
+            { id: '2', number: 3, kind: 'commentary', label: '', language: '', selected: false },
+            { id: '3', number: 4, kind: 'captions', label: '', language: '', selected: false },
+            { id: '4', number: 5, kind: 'subtitles', label: '', language: '', selected: false },
+            { id: '5', number: 6, kind: 'alternative', label: '', language: '', selected: false },
           ],
         })
       );
@@ -76,48 +76,24 @@ describe('VideoTrackRadioGroupCore', () => {
       ]);
     });
 
-    it('keeps track numbers when an earlier track is removed', () => {
-      const core = new VideoTrackRadioGroupCore();
+    it('takes track numbers from the media state, so every radio group agrees', () => {
       const tracks: MediaVideoTrackState['videoTrackList'] = [
-        { id: 'a', label: '', language: '', selected: true },
-        { id: 'b', label: '', language: '', selected: false },
-        { id: 'c', label: '', language: '', selected: false },
+        { id: 'a', number: 1, label: '', language: '', selected: true },
+        { id: 'b', number: 2, label: '', language: '', selected: false },
+        { id: 'c', number: 3, label: '', language: '', selected: false },
       ];
+      const first = new VideoTrackRadioGroupCore();
 
-      core.setMedia(createMediaState({ videoTrackList: tracks }));
-      core.getState();
-      core.setMedia(createMediaState({ videoTrackList: tracks.slice(1) }));
+      first.setMedia(createMediaState({ videoTrackList: tracks }));
+      first.getState();
+      first.setMedia(createMediaState({ videoTrackList: tracks.slice(1) }));
 
-      expect(core.getState().options.map((option) => option.labelParams)).toEqual([{ number: 2 }, { number: 3 }]);
+      const second = new VideoTrackRadioGroupCore();
 
-      core.setMedia(
-        createMediaState({
-          videoTrackList: [...tracks.slice(1), { id: 'd', label: '', language: '', selected: false }],
-        })
-      );
+      second.setMedia(createMediaState({ videoTrackList: tracks.slice(1) }));
 
-      expect(core.getState().options.map((option) => option.labelParams)).toEqual([
-        { number: 2 },
-        { number: 3 },
-        { number: 4 },
-      ]);
-    });
-
-    it('restarts track numbers for a list with no known track', () => {
-      const core = new VideoTrackRadioGroupCore();
-
-      core.setMedia(createMediaState());
-      core.getState();
-      core.setMedia(
-        createMediaState({
-          videoTrackList: [
-            { id: 'x', label: '', language: '', selected: true },
-            { id: 'y', label: '', language: '', selected: false },
-          ],
-        })
-      );
-
-      expect(core.getState().options.map((option) => option.labelParams)).toEqual([{ number: 1 }, { number: 2 }]);
+      expect(first.getState().options.map((option) => option.labelParams)).toEqual([{ number: 2 }, { number: 3 }]);
+      expect(second.getState().options.map((option) => option.labelParams)).toEqual([{ number: 2 }, { number: 3 }]);
     });
 
     it('gives options with the same name an accessible name with their position', () => {
@@ -126,12 +102,12 @@ describe('VideoTrackRadioGroupCore', () => {
       core.setMedia(
         createMediaState({
           videoTrackList: [
-            { id: '0', kind: 'sign', label: '', language: '', selected: true },
-            { id: '1', kind: 'sign', label: '', language: '', selected: false },
-            { id: '2', label: 'Front', language: '', selected: false },
-            { id: '3', label: 'Front', language: '', selected: false },
-            { id: '4', label: '', language: '', selected: false },
-            { id: '5', label: '', language: '', selected: false },
+            { id: '0', number: 1, kind: 'sign', label: '', language: '', selected: true },
+            { id: '1', number: 2, kind: 'sign', label: '', language: '', selected: false },
+            { id: '2', number: 3, label: 'Front', language: '', selected: false },
+            { id: '3', number: 4, label: 'Front', language: '', selected: false },
+            { id: '4', number: 5, label: '', language: '', selected: false },
+            { id: '5', number: 6, label: '', language: '', selected: false },
           ],
         })
       );
@@ -157,9 +133,9 @@ describe('VideoTrackRadioGroupCore', () => {
       core.setMedia(
         createMediaState({
           videoTrackList: [
-            { id: '0', kind: 'captions', label: '', language: '', selected: true },
-            { id: '1', kind: 'subtitles', label: '', language: '', selected: false },
-            { id: '2', label: 'Front', language: '', selected: false },
+            { id: '0', number: 1, kind: 'captions', label: '', language: '', selected: true },
+            { id: '1', number: 2, kind: 'subtitles', label: '', language: '', selected: false },
+            { id: '2', number: 3, label: 'Front', language: '', selected: false },
           ],
         })
       );
@@ -177,8 +153,8 @@ describe('VideoTrackRadioGroupCore', () => {
       core.setMedia(
         createMediaState({
           videoTrackList: [
-            { id: 'front', label: 'Front', language: '', selected: false },
-            { id: 'side', label: 'Side', language: '', selected: false },
+            { id: 'front', number: 1, label: 'Front', language: '', selected: false },
+            { id: 'side', number: 2, label: 'Side', language: '', selected: false },
           ],
         })
       );
@@ -190,7 +166,7 @@ describe('VideoTrackRadioGroupCore', () => {
       const core = new VideoTrackRadioGroupCore();
 
       core.setMedia(
-        createMediaState({ videoTrackList: [{ id: 'front', label: 'Front', language: '', selected: true }] })
+        createMediaState({ videoTrackList: [{ id: 'front', number: 1, label: 'Front', language: '', selected: true }] })
       );
 
       expect(core.getState()).toMatchObject({ availability: 'unavailable', disabled: true, hidden: true });
@@ -217,9 +193,9 @@ describe('VideoTrackRadioGroupCore', () => {
         formatTrack: (track) => `${track.kind}: ${track.label}`,
       });
 
-      expect(core.getTrackLabel({ id: '0', kind: 'main', label: 'Front', language: '', selected: false })).toBe(
-        'main: Front'
-      );
+      expect(
+        core.getTrackLabel({ id: '0', number: 1, kind: 'main', label: 'Front', language: '', selected: false })
+      ).toBe('main: Front');
     });
   });
 
