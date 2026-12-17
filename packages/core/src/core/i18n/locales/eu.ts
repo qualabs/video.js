@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Automatikoa ({label})',
     subtitles: 'Azpitituluak',
     loop: 'Begizta',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

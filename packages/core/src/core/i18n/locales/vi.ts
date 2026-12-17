@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Tự động ({label})',
     subtitles: 'Phụ đề',
     loop: 'Lặp lại',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

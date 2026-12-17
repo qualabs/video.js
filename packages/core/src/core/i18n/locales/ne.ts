@@ -113,5 +113,10 @@ export default {
     autoWithLabel: 'स्वतः ({label})',
     subtitles: 'उपशीर्षक',
     loop: 'लुप',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

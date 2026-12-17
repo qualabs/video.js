@@ -113,5 +113,10 @@ export default {
     autoWithLabel: 'স্বয়ংক্রিয় ({label})',
     subtitles: 'সাবটাইটেল',
     loop: 'লুপ',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

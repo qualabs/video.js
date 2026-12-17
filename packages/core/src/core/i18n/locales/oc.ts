@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Automatic ({label})',
     subtitles: 'Sostítols',
     loop: 'Bocla',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

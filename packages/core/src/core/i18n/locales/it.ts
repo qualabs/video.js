@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Auto ({label})',
     subtitles: 'Sottotitoli',
     loop: 'Riproduzione continua',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

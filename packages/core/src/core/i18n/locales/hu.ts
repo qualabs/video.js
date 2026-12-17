@@ -113,5 +113,10 @@ export default {
     autoWithLabel: 'Automatikus ({label})',
     subtitles: 'Feliratok',
     loop: 'Ismétlés',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

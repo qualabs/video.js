@@ -113,5 +113,10 @@ export default {
     autoWithLabel: 'خودکار ({label})',
     subtitles: 'زیرنویس‌ها',
     loop: 'تکرار',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

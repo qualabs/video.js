@@ -113,5 +113,10 @@ export default {
     autoWithLabel: 'אוטומטי ({label})',
     subtitles: 'כתוביות',
     loop: 'לולאה',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

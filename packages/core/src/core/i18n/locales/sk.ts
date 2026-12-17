@@ -114,5 +114,10 @@ export default {
     autoWithLabel: 'Automaticky ({label})',
     subtitles: 'Titulky',
     loop: 'Opakovať',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

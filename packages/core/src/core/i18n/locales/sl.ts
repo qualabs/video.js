@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Samodejno ({label})',
     subtitles: 'Podnapisi',
     loop: 'Ponavljanje',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

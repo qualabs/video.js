@@ -113,5 +113,10 @@ export default {
     autoWithLabel: '自动（{label}）',
     subtitles: '字幕',
     loop: '循环播放',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;

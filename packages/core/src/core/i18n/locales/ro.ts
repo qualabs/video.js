@@ -115,5 +115,10 @@ export default {
     autoWithLabel: 'Automat ({label})',
     subtitles: 'Subtitrări',
     loop: 'Redare în buclă',
+    video: 'Video',
+    trackNumber: 'Track {number}',
+    trackPosition: '{label} ({position})',
+    signLanguage: 'Sign language',
+    commentary: 'Commentary',
   },
 } as const satisfies Translations;
