@@ -7,6 +7,8 @@ export const LiveButtonDataAttrs = {
   live: 'data-live',
   /** Present when playback is at the live edge. */
   liveEdge: 'data-live-edge',
+  /** Present when the stream has a seekable live window (DVR). */
+  dvr: 'data-dvr',
   /** Present when the button is non-interactive (mirrors `aria-disabled`). */
   disabled: 'data-disabled',
 } as const satisfies StateAttrMap<LiveButtonState>;

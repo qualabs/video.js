@@ -43,6 +43,8 @@ export interface LiveButtonState extends ButtonState {
   live: boolean;
   /** Whether playback is at the live edge. */
   liveEdge: boolean;
+  /** Whether the stream has a seekable live window (DVR, `targetLiveWindow === Infinity`). */
+  dvr: boolean;
   /** Whether seeking to the live edge is temporarily unavailable. */
   disabled: boolean;
 }
@@ -66,6 +68,7 @@ export class LiveButtonCore {
   readonly state = createState<LiveButtonState>({
     live: false,
     liveEdge: false,
+    dvr: false,
     disabled: true,
     label: '',
   });
@@ -107,9 +110,10 @@ export class LiveButtonCore {
     const media = this.#media!;
     const live = isLiveMedia(media);
     const liveEdge = live && this.#isAtLiveEdge(media);
+    const dvr = media.targetLiveWindow === Number.POSITIVE_INFINITY;
     const disabled = this.#props.disabled || !live || liveEdgeTarget(media) == null;
 
-    this.state.patch({ live, liveEdge, disabled });
+    this.state.patch({ live, liveEdge, dvr, disabled });
     this.state.patch({ label: resolveText(this.getLabel(this.state.current)) });
 
     return this.state.current;

@@ -18,6 +18,7 @@ function createState(overrides: Partial<LiveButtonState> = {}): LiveButtonState 
   return {
     live: false,
     liveEdge: false,
+    dvr: false,
     disabled: false,
     label: '',
     ...overrides,
@@ -49,6 +50,7 @@ describe('LiveButtonCore', () => {
 
       expect(state.live).toBe(false);
       expect(state.liveEdge).toBe(false);
+      expect(state.dvr).toBe(false);
     });
 
     it('is enabled when the live edge is seekable', () => {
@@ -71,6 +73,7 @@ describe('LiveButtonCore', () => {
       const state = core.getState();
 
       expect(state.live).toBe(true);
+      expect(state.dvr).toBe(false);
     });
 
     it('reports live for DVR (`targetLiveWindow === Infinity`)', () => {
@@ -83,7 +86,10 @@ describe('LiveButtonCore', () => {
           liveEdgeStart: 990,
         })
       );
-      expect(core.getState().live).toBe(true);
+      const state = core.getState();
+
+      expect(state.live).toBe(true);
+      expect(state.dvr).toBe(true);
     });
 
     it('flags liveEdge when currentTime >= liveEdgeStart', () => {

@@ -45,22 +45,6 @@
         <live-video-skin class="sandbox-video-frame w-full">
           <openmoq-video class="block h-full w-full"></openmoq-video>
         </live-video-skin>
-        <div id="dvr" class="mt-2 flex items-center gap-3 font-mono text-sm" hidden>
-          <media-time type="current" class="tabular-nums"></media-time>
-          <media-time-slider class="group relative flex h-5 flex-1 cursor-pointer items-center">
-            <media-slider-track class="relative h-1.5 w-full rounded-full bg-zinc-300">
-              <media-slider-buffer
-                class="absolute inset-y-0 left-0 w-(--media-slider-buffer) rounded-full bg-zinc-400"
-              ></media-slider-buffer>
-              <media-slider-fill
-                class="absolute inset-y-0 left-0 w-(--media-slider-fill) rounded-full bg-zinc-900 group-data-dragging:w-(--media-slider-pointer)"
-              ></media-slider-fill>
-            </media-slider-track>
-            <media-slider-thumb
-              class="absolute left-(--media-slider-fill) size-3.5 -translate-x-1/2 rounded-full bg-zinc-900 group-data-dragging:left-(--media-slider-pointer)"
-            ></media-slider-thumb>
-          </media-time-slider>
-        </div>
       </openmoq-video-player>
     </main>
     <script type="module" src="./main.ts"></script>

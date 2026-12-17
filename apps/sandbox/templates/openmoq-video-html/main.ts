@@ -6,7 +6,8 @@
 //   ns=<namespace>    Defaults to `demo`, the namespace node-relay serves.
 //   v=<draft>         MOQT draft version. Defaults to 18, which node-relay needs.
 //   hash=<hex>        SHA-256 of a self-signed relay certificate, as printed by node-relay's `gen-cert`.
-//   dvr               Shows a time slider and the live window in the status line, for a stream with a media timeline.
+//   dvr               Shows the live window in the status line, for a stream with a media timeline. The skin shows its
+//                     time slider on such a stream without it.
 //   warm              Starts from the newest group's first object instead of the next group.
 //   debug             Shows the debug overlay below the player.
 //   stats             Opens the stats panel on load.
@@ -15,12 +16,6 @@ import './player';
 import '@videojs/html/live-video/skin';
 import '@videojs/html/live-video/skin.css';
 import '@videojs/html/media/openmoq-video';
-import '@videojs/html/ui/time';
-import '@videojs/html/ui/time-slider';
-import '@videojs/html/ui/slider-track';
-import '@videojs/html/ui/slider-buffer';
-import '@videojs/html/ui/slider-fill';
-import '@videojs/html/ui/slider-thumb';
 import { OpenMoqCatalogPanelElement, OpenMoqDebugOverlayElement } from '@app/shared/html/openmoq-debug';
 import { toPlayaDiagnostics, toPlayaFigureDiagnostics } from '@app/shared/openmoq/playa-diagnostics';
 import type { OpenMoqSource } from '@videojs/html/media/openmoq-video';
@@ -145,8 +140,6 @@ for (const type of ['emptied', 'loadstart', 'loadedmetadata', 'play', 'playing',
 }
 
 if (dvr) {
-  document.querySelector<HTMLElement>('#dvr')!.hidden = false;
-
   for (const type of ['timeupdate', 'progress', 'seeked']) media.addEventListener(type, showStatus);
 }
 
