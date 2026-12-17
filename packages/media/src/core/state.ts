@@ -332,6 +332,8 @@ export interface MediaAudioTrackState {
 export interface MediaVideoTrack {
   /** Track id, used by `selectVideoTrack`. */
   id: string;
+  /** Position in the order the source added its tracks, from 1. Stays the same while the source is loaded. */
+  number: number;
   kind?: string;
   label: string;
   language: string;
