@@ -20,7 +20,7 @@ import { resolveLabel } from '../utils/resolve-label';
 export interface VideoTrackRadioGroupProps {
   /** Custom label for the options group. */
   label?: Text | string | ((state: VideoTrackRadioGroupState) => Text | string) | undefined;
-  /** Custom formatter for visible track labels. A returned `Text` can use the `{number}` placeholder for `track.number`. */
+  /** Custom formatter for visible track labels. */
   formatTrack?: ((track: MediaVideoTrack) => Text | string) | undefined;
   /** Whether video track selection is disabled. */
   disabled?: boolean | undefined;
