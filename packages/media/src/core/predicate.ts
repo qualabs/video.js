@@ -21,6 +21,7 @@ import type {
   MediaTextTrackCapability,
   MediaVideoDimensionsCapability,
   MediaVideoRenditionCapability,
+  MediaVideoTrackCapability,
   MediaVolumeCapability,
 } from './types';
 
@@ -184,6 +185,15 @@ export function isMediaAudioTrackCapable(value: unknown): value is MediaAudioTra
   const media = value as Record<string, unknown>;
 
   return !isUndefined(media.audioTracks);
+}
+
+/** @internal */
+export function isMediaVideoTrackCapable(value: unknown): value is MediaVideoTrackCapability {
+  if (!isObject(value)) return false;
+
+  const media = value as Record<string, unknown>;
+
+  return !isUndefined(media.videoTracks);
 }
 
 export function isMediaVideoDimensionsCapable(value: unknown): value is MediaVideoDimensionsCapability {

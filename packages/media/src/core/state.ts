@@ -327,6 +327,24 @@ export interface MediaAudioTrackState {
   selectAudioTrack(id: string): void;
 }
 
+/** @experimental */
+export interface MediaVideoTrack {
+  /** Track id, used by `selectVideoTrack`. */
+  id: string;
+  kind?: string;
+  label: string;
+  language: string;
+  selected: boolean;
+}
+
+/** @experimental */
+export interface MediaVideoTrackState {
+  /** Video tracks available for manual track selection. */
+  videoTrackList: MediaVideoTrack[];
+  /** Select a video track by `id`. */
+  selectVideoTrack(id: string): void;
+}
+
 /**
  * A text cue as plain data.
  *
