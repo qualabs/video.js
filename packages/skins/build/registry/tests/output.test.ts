@@ -153,12 +153,6 @@ describe('React registry output', () => {
     expect([...registries.default.keys()].some((name) => name.endsWith('-neutral'))).toBe(false);
   });
 
-  it('leaves out components that have no React binding yet', () => {
-    for (const items of [...Object.values(registries), ...Object.values(cssRegistryDirs).map(readRegistryItems)]) {
-      expect(items.has('video-track-menu')).toBe(false);
-    }
-  });
-
   it('publishes component categories that match the UI taxonomy', () => {
     for (const items of [registries.default, registries.neutral]) {
       expect(items.get('buffering-indicator')?.categories).toEqual(['media', 'display']);

@@ -8,9 +8,6 @@ import { componentItem } from './components.ts';
 import { skinItem } from './skins.ts';
 import { privateModuleItem, privateModuleName, utilsItem } from './support.ts';
 
-/** Components whose React binding does not exist yet, so a React item could not compile. */
-const componentsWithoutReactBinding = new Set(['video-track-menu']);
-
 /** React publishes transformed source modules: every skin, component, and private helper is its own item. */
 export function reactRegistryItems(
   target: RegistryTarget & { framework: 'react' }
@@ -34,7 +31,7 @@ export function reactRegistryItems(
       if (meta?.type === 'skin') return variant.skin === meta.name ? skinItem(module, meta, target) : null;
 
       if (meta?.type === 'component') {
-        if (variant.skin !== undefined || componentsWithoutReactBinding.has(meta.name)) return null;
+        if (variant.skin !== undefined) return null;
 
         return componentItem(module, meta, target);
       }

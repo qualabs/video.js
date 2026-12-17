@@ -1,4 +1,10 @@
 /** Private acyclic facade used by generated package Skins. */
+import type {
+  AudioTrackRadioGroupOptionsProps,
+  AudioTrackRadioGroupRootProps,
+  AudioTrackRadioGroupValueProps,
+} from '../ui/audio-track-radio-group/component';
+
 export type { ClassValue } from '@videojs/utils/style';
 export { Text } from '../i18n';
 export { Container } from '../player/container';
@@ -42,3 +48,14 @@ export { VideoJsVersion } from '../ui/videojs-version';
 export { VolumeIndicator } from '../ui/volume-indicator';
 export { VolumePopover } from '../ui/volume-popover';
 export { VolumeSlider } from '../ui/volume-slider';
+
+// Demo only: the React binding of the video track radio group does not exist yet, so the React skins render no Video menu.
+function renderNothing<Props>(_props: Props): null {
+  return null;
+}
+
+export const VideoTrackRadioGroup = {
+  Root: renderNothing<AudioTrackRadioGroupRootProps>,
+  Value: renderNothing<AudioTrackRadioGroupValueProps>,
+  Options: renderNothing<AudioTrackRadioGroupOptionsProps>,
+};

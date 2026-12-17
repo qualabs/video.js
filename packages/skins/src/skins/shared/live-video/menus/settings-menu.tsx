@@ -4,6 +4,7 @@ import { AudioTrackMenu } from '../../../../components/menus/audio-track-menu';
 import { CaptionsSubmenu } from '../../../../components/menus/captions-submenu';
 import { QualityMenu } from '../../../../components/menus/quality-menu';
 import { SettingsMenu } from '../../../../components/menus/settings-menu';
+import { VideoTrackMenu } from '../../../../components/menus/video-track-menu';
 
 export type LiveVideoSettingsMenuProps = Omit<PropsOf<typeof SettingsMenu>, 'children'>;
 
@@ -12,6 +13,7 @@ export function LiveVideoSettingsMenu(props: LiveVideoSettingsMenuProps = {}) {
   return (
     <SettingsMenu {...props}>
       <QualityMenu />
+      <VideoTrackMenu />
       <AudioTrackMenu />
       <CaptionsSubmenu />
     </SettingsMenu>
