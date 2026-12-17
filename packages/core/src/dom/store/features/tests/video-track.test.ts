@@ -124,18 +124,7 @@ describe('videoTrackFeature', () => {
     expect(store.state.videoTrackList.map((track) => track.id)).toEqual(['front']);
   });
 
-  it('selects a video track exclusively', () => {
-    const media = createMedia([createTrack({ id: 'front', selected: true }), createTrack({ id: 'side' })]);
-    const store = createStore<PlayerTarget>()(videoTrackFeature);
-
-    store.attach({ media, container: null });
-
-    store.state.selectVideoTrack('side');
-
-    expect(getTracks(media).map((track) => track.selected)).toEqual([false, true]);
-  });
-
-  it('selects the target before deselecting the others', () => {
+  it('selects a video track exclusively, target first', () => {
     const writes: string[] = [];
     const createLoggedTrack = (id: string, selected: boolean): VideoTrackLike => {
       const track = createTrack({ id });
@@ -159,6 +148,7 @@ describe('videoTrackFeature', () => {
     store.state.selectVideoTrack('side');
 
     expect(writes).toEqual(['side=true', 'front=false']);
+    expect(getTracks(media).map((track) => track.selected)).toEqual([false, true]);
   });
 
   it('assigns ids to tracks without a media id', () => {
