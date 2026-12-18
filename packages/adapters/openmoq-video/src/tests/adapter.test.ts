@@ -172,6 +172,7 @@ async function playThenPause(media: OpenMoqAdapter, emit: ReturnType<typeof stub
   vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
   state.mockReturnValue('paused');
   emit('statechange', { state: 'paused' });
@@ -190,6 +191,7 @@ async function startPlaying(
   vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
 
   return { state, currentTime };
@@ -999,14 +1001,15 @@ describe('OpenMoqAdapter', () => {
     });
 
     it.each([
-      { from: 'playing', events: ['timeupdate', 'pause', 'ended'] },
-      { from: 'paused', events: ['timeupdate', 'ended'] },
-    ] as const)('has no live edge once Playa ends while $from', async ({ from, events: expected }) => {
+      { from: 'playing', event: 'play', events: ['timeupdate', 'pause', 'ended'] },
+      { from: 'paused', event: 'pause', events: ['timeupdate', 'ended'] },
+    ] as const)('has no live edge once Playa ends while $from', async ({ from, event, events: expected }) => {
       const emit = stubPlaya();
       const media = setup();
 
       await loadMetadata(media, emit);
       emit('statechange', { state: from });
+      emit(event, {});
 
       const events = recordEvents(media, ['timeupdate', 'pause', 'ended']);
 
@@ -1207,12 +1210,14 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
 
       expect(media.liveEdgeStart).toBe(15.5);
 
       currentTime.mockReturnValue(13_000);
+      emit('pause', {});
       emit('play', {});
 
       expect(media.liveEdgeStart).toBe(15.5);
@@ -1227,8 +1232,10 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
+      emit('pause', {});
       emit('play', {});
       now.mockReturnValue(5_000);
 
@@ -1262,6 +1269,7 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
       media.load();
@@ -1919,6 +1927,7 @@ describe('OpenMoqAdapter', () => {
 
       await loadMetadata(media, emit);
       emit('statechange', { state: 'playing' });
+      emit('play', {});
 
       const events = recordEvents(media, ['timeupdate', 'pause']);
 
@@ -2528,6 +2537,7 @@ describe('OpenMoqAdapter', () => {
       emit('stall', STALL);
       state.mockReturnValue('paused');
       emit('statechange', { state: 'paused' });
+      emit('pause', {});
 
       const events = recordEvents(media, RECOVERY_EVENTS);
 
