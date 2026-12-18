@@ -196,11 +196,11 @@ async function startPlaying(
   return { state, currentTime };
 }
 
-/** Playa's order for a fatal error: `statechange` to `error`, then `error`. */
+/** Playa's order for a fatal error: its state is already `error` when it emits `error`, then `statechange`. */
 function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST): void {
   vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
-  emit('statechange', { state: 'error' });
   emit('error', { severity: 'fatal', code, message: 'playa failure' });
+  emit('statechange', { state: 'error' });
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
