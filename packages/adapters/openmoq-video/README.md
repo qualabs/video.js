@@ -50,6 +50,12 @@ A browser Playa cannot play in (no WebTransport in a secure context, or no decod
 connects, with no `loadstart`, and Playa's support report in `error.data.support`. A relay that closes the session
 also ends with a network error: Playa treats the closed session as terminal, so a new `source` is needed to play again.
 
+As on a `<video>`, a fatal error leaves `paused` as it was, and `pause()` and `play()` still toggle it but play
+nothing; a new `source` or `load()` connects again. A source that is not supported (4), or that fails before its
+metadata loads, cannot play: `play()` rejects with `NotSupportedError`, as on a `<video>`. A failure before metadata
+keeps the code above, though, so a relay that cannot be reached is still a network error (2), where a `<video>` would
+report source not supported (4).
+
 ## Status
 
 The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter cannot seek and has no
