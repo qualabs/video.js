@@ -626,7 +626,7 @@ describe('OpenMoqAdapter', () => {
       expect(player?.state).toBe('idle');
       expect(media.currentSrc).toBe(SOURCE.url);
       expect(media.target!.hidden).toBe(false);
-      await expect(media.play()).resolves.toBeUndefined();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
     });
 
     it('fails a switch to LOC video without a canvas the same way, and leaves paused false', async () => {
@@ -660,8 +660,13 @@ describe('OpenMoqAdapter', () => {
       media.addEventListener('error', onError);
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
       emit('error', { severity: 'fatal', code: 1, message: 'Catalog subscription refused' });
       loads[0]!.reject(new Error('Catalog subscription refused'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
       await flush();
 
       expect(onError).toHaveBeenCalledOnce();
@@ -811,6 +816,7 @@ describe('OpenMoqAdapter', () => {
       });
       expect(loadstart).not.toHaveBeenCalled();
       expect(media.engine).toBeNull();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
     });
 
     it.each([
@@ -1900,6 +1906,23 @@ describe('OpenMoqAdapter', () => {
       expect(play).not.toHaveBeenCalled();
     });
 
+    it('rejects a pending play with NotSupportedError when the load fails, which reports a network error', async () => {
+      const loads = deferLoads();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_NETWORK);
+      expect(media.paused).toBe(true);
+    });
+
     it('plays the source it was called for once it loads', async () => {
       const loads = deferLoads();
       const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
@@ -2164,6 +2187,110 @@ describe('OpenMoqAdapter', () => {
       media.detach();
 
       expect(media.paused).toBe(true);
+    });
+
+    it('turns true with timeupdate then pause on pause() after a fatal error, without Playa', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const pause = vi.spyOn(Player.prototype, 'pause');
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual(['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(events).toEqual(['timeupdate', 'pause']);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('fires play then playing on play() after pause() after a fatal error, without Playa or a new Player', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const play = vi.spyOn(Player.prototype, 'play');
+
+      await startPlaying(media, emit, 'canvas');
+      failPlaya(emit);
+      media.pause();
+      now.mockReturnValue(4_000);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).resolves.toBeUndefined();
+
+      expect(events).toEqual(['play', 'playing']);
+      expect(media.paused).toBe(false);
+      expect(playerOptions).toHaveLength(1);
+      expect(play).not.toHaveBeenCalled();
+      expect(media.liveEdgeStart).toBe(15.5);
+    });
+
+    it('fires play then waiting on play() after a stall and a fatal error, pending until pause()', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      emit('stall', STALL);
+      failPlaya(emit);
+      media.pause();
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+      const playing = media.play();
+
+      playing.then(settled, settled);
+      await flush();
+
+      expect(events).toEqual(['play', 'waiting']);
+      expect(settled).not.toHaveBeenCalled();
+
+      media.pause();
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+    });
+
+    it.each([
+      { name: 'resolves with future data', stall: false, settles: true },
+      { name: 'stays pending after a stall', stall: true, settles: false },
+    ])('fires nothing on play() after a fatal error while playing, and $name', async ({ stall, settles }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      if (stall) emit('stall', STALL);
+
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+
+      media.play().then(settled, settled);
+      await flush();
+
+      expect(events).toEqual([]);
+      expect(settled).toHaveBeenCalledTimes(settles ? 1 : 0);
+    });
+
+    it('rejects play() with NotSupportedError after an unsupported codec, and stays false', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit, PlayerErrorCode.CODEC_UNSUPPORTED);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
     });
   });
 
