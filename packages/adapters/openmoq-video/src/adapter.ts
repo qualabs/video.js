@@ -90,6 +90,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #source: OpenMoqSource | null = OpenMoqAdapterCore.defaultProps.source;
   #readyState: MediaReadyStateValue = MediaReadyState.HAVE_NOTHING;
   #playerState: PlayerState | null = null;
+  #paused = true;
   #error: MediaError | null = null;
   #volume = 1;
   #muted = false;
@@ -134,6 +135,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#generation++;
     this.#abortPlay();
     this.#release();
+    this.#paused = true;
     this.#error = null;
     this.#video = null;
     this.#canvas = null;
@@ -184,8 +186,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#reload();
   }
 
+  /** As on a media element, a fatal error leaves it as it was. */
   get paused(): boolean {
-    return this.#player?.state !== 'playing';
+    return this.#paused;
   }
 
   get ended(): boolean {
@@ -314,6 +317,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const generation = ++this.#generation;
 
     this.#abortPlay();
+    this.#paused = true;
     this.#loading = this.#rebuild(generation).catch((cause) => {
       // A load the adapter has already failed and released may still reject.
       if (generation !== this.#generation || (this.#error && !this.#player)) return;
@@ -492,8 +496,6 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
   #onStateChange(state: PlayerState): void {
-    const previous = this.#playerState;
-
     this.#playerState = state;
 
     if (state !== 'paused') this.#stopPausedProgress();
@@ -503,7 +505,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#stall = null;
     this.dispatchEvent(new Event('timeupdate'));
 
-    if (previous === 'playing') this.dispatchEvent(new Event('pause'));
+    if (this.#paused) return;
+
+    this.#paused = true;
+    this.dispatchEvent(new Event('pause'));
   }
 
   // Only a fatal error stops playback; Playa keeps going after a recoverable one.
@@ -535,11 +540,14 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   #onPlay(): void {
+    if (!this.#paused) return;
+
     const stall = this.#stall;
 
     // Playa's CMAF time can be ahead of the stall by the time it resumes, with no new data, so only a later advance ends it.
     if (stall && !stall.onCanvas && this.#player) stall.currentTime = this.#player.currentTime;
 
+    this.#paused = false;
     this.dispatchEvent(new Event('play'));
 
     if (this.#readyState >= MediaReadyState.HAVE_FUTURE_DATA) this.#dispatchPlaying();
@@ -548,6 +556,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa emits no `timeupdate` with `pause`, which a media element fires just before it.
   #onPause(): void {
+    if (this.#paused) return;
+
+    this.#paused = true;
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('pause'));
 
@@ -570,6 +581,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   // Playa reports its first rendered frame, which the MSE path presents before `play()`. Starting after it is announced
   // by `#onPlay`.
   #onPlaying(): void {
+    // Playa can still report a frame or a stall after a fatal error; playback has ended by then.
+    if (this.#error) return;
+
     if (this.#stall) {
       this.#endStall();
       return;
@@ -588,7 +602,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Before the first frame the store already shows waiting from `play`, and while paused there is nothing to show.
   #onStall(player: Player): void {
-    if (this.#readyState < MediaReadyState.HAVE_FUTURE_DATA || this.paused) return;
+    if (this.#error || this.#readyState < MediaReadyState.HAVE_FUTURE_DATA || this.paused) return;
 
     const onCanvas = player.activeMediaType === 'canvas';
 
@@ -608,7 +622,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   #endStall(): void {
-    if (!this.#stall) return;
+    if (this.#error || !this.#stall) return;
 
     this.#stall = null;
     this.#readyState = MediaReadyState.HAVE_ENOUGH_DATA;

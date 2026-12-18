@@ -196,6 +196,13 @@ async function startPlaying(
   return { state, currentTime };
 }
 
+/** Playa's order for a fatal error: `statechange` to `error`, then `error`. */
+function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST): void {
+  vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
+  emit('statechange', { state: 'error' });
+  emit('error', { severity: 'fatal', code, message: 'playa failure' });
+}
+
 function presentation(renderedAtUs: number): VideoPresentation {
   return { frameTimestampUs: null, timestampDomain: 'unknown', renderedAtUs };
 }
@@ -601,7 +608,7 @@ describe('OpenMoqAdapter', () => {
       await expect(media.play()).resolves.toBeUndefined();
     });
 
-    it('fails a switch to LOC video without a canvas the same way', async () => {
+    it('fails a switch to LOC video without a canvas the same way, and leaves paused false', async () => {
       const emit = stubPlaya();
       const media = setup({ canvas: false });
       const onError = vi.fn();
@@ -610,7 +617,7 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
       media.addEventListener('error', onError);
-      await loadMetadata(media, emit);
+      await startPlaying(media, emit);
 
       expect(media.error).toBeNull();
 
@@ -620,6 +627,7 @@ describe('OpenMoqAdapter', () => {
       expect(onError).toHaveBeenCalledOnce();
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, fatal: true });
       expect(media.engine).toBeNull();
+      expect(media.paused).toBe(false);
     });
 
     it('keeps the fatal error Playa reported for the failed load', async () => {
@@ -865,6 +873,7 @@ describe('OpenMoqAdapter', () => {
       emit('ended', {});
 
       expect(events).toEqual(expected);
+      expect(media.paused).toBe(true);
       expect(liveValues(media)).toEqual({
         streamType: 'live',
         duration: Number.POSITIVE_INFINITY,
@@ -1083,12 +1092,15 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.source = { ...SOURCE, url: OTHER_URL };
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       await expect(playing).rejects.toBeInstanceOf(DOMException);
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('does not start the new source until play is called again', async () => {
@@ -1267,6 +1279,7 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.pause();
@@ -1274,6 +1287,8 @@ describe('OpenMoqAdapter', () => {
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       expect(play).not.toHaveBeenCalled();
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('leaves a Player that is still loading alone', async () => {
@@ -1284,6 +1299,112 @@ describe('OpenMoqAdapter', () => {
 
       expect(() => media.pause()).not.toThrow();
       expect(media.engine?.state).toBe('loading');
+    });
+  });
+
+  describe('paused', () => {
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR],
+    ])('stays false through a fatal %s while playing, with no pause', async (_name, code) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      failPlaya(emit, code);
+
+      expect(media.error).not.toBeNull();
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
+    });
+
+    it('stays true through a fatal error while paused', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause', 'play']);
+
+      failPlaya(emit);
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a stall, unstall or playing Playa reports after a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'waiting', ...RECOVERY_EVENTS]);
+
+      emit('stall', STALL);
+      emit('unstall', STALL);
+      emit('playing', {});
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it('does not end a stall that began before a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const { currentTime } = await startPlaying(media, emit);
+
+      emit('stall', STALL);
+      failPlaya(emit);
+
+      const events = recordEvents(media, RECOVERY_EVENTS);
+
+      emit('unstall', STALL);
+      emit('playing', {});
+      currentTime.mockReturnValue(12_600);
+      emit('timeupdate', { currentTime: 12_600 });
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_CURRENT_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      { name: 'a new source', reload: (media: OpenMoqAdapter) => (media.source = { ...SOURCE, url: OTHER_URL }) },
+      { name: 'load()', reload: (media: OpenMoqAdapter) => media.load() },
+    ])('turns true without a pause on $name after a fatal error', async ({ reload }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['pause', 'emptied', 'loadstart']);
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+      reload(media);
+
+      expect(media.paused).toBe(true);
+      expect(media.error).toBeNull();
+
+      await nextEvent(media, 'loadstart');
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
+      await media.play();
+
+      expect(events).toEqual(['emptied', 'loadstart']);
+      expect(play).toHaveBeenCalledOnce();
+    });
+
+    it('turns true on detach while playing', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      media.detach();
+
+      expect(media.paused).toBe(true);
     });
   });
 
