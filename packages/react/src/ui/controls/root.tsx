@@ -1,7 +1,7 @@
 'use client';
 
 import { ControlsCore, ControlsDataAttrs, type ControlsProps, type ControlsState } from '@videojs/core';
-import { logMissingFeature, selectControls, selectPlayback } from '@videojs/core/dom';
+import { logMissingFeature, selectControls, selectLive, selectPlayback } from '@videojs/core/dom';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -22,11 +22,13 @@ export function ControlsRoot({
 
   const controls = usePlayer(selectControls);
   const playback = usePlayer(selectPlayback);
+  const live = usePlayer(selectLive);
   const [core] = useState(() => new ControlsCore());
 
   core.setProps({ visibility });
   core.setMedia(controls ?? null);
   core.setPlayback(playback ?? null);
+  core.setLive(live ?? null);
 
   const state = core.getState();
 

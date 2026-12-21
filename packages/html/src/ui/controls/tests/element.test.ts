@@ -1,7 +1,7 @@
 import { POPUP_HOST_ATTR } from '@videojs/core';
 import type { AnyPlayerStore } from '@videojs/core/dom';
 import { ContextProvider } from '@videojs/element/context';
-import type { MediaControlsState } from '@videojs/media';
+import type { MediaControlsState, MediaLiveState } from '@videojs/media';
 import { createStore, flush } from '@videojs/store';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -35,8 +35,8 @@ function defineElement(tagName: string, Base: CustomElementConstructor): void {
   }
 }
 
-function createControlsStore(): AnyPlayerStore {
-  return createStore<unknown>()<MediaControlsState>({
+function createControlsStore(live?: MediaLiveState): AnyPlayerStore {
+  return createStore<unknown>()<MediaControlsState & Partial<MediaLiveState>>({
     name: 'controls',
     state: ({ get, set }) => {
       return {
@@ -50,6 +50,7 @@ function createControlsStore(): AnyPlayerStore {
 
           return visible;
         },
+        ...live,
       };
     },
   }) as unknown as AnyPlayerStore;
@@ -94,7 +95,12 @@ async function waitForAssertion(assertion: () => void): Promise<void> {
   throw error;
 }
 
+class TestDvrPlayerProviderElement extends TestPlayerProviderElement {
+  override store = createControlsStore({ liveEdgeStart: 90, targetLiveWindow: Number.POSITIVE_INFINITY });
+}
+
 defineElement('test-controls-player-provider', TestPlayerProviderElement);
+defineElement('test-controls-dvr-player-provider', TestDvrPlayerProviderElement);
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -152,6 +158,40 @@ describe('ControlsElement', () => {
       expect(content.hasAttribute('data-interactive')).toBe(true);
       expect(content.hasAttribute('data-visible')).toBe(true);
       expect(content.hasAttribute('data-user-active')).toBe(true);
+    });
+  });
+
+  it('marks its parts on a DVR stream', async () => {
+    const provider = document.createElement('test-controls-dvr-player-provider') as TestPlayerProviderElement;
+    const controls = createDefinedElement(ControlsElement);
+    const content = createDefinedElement(ControlsContentElement);
+
+    controls.append(content);
+    document.body.append(provider);
+    provider.append(controls);
+
+    await controls.updateComplete;
+
+    await waitForAssertion(() => {
+      expect(controls.hasAttribute('data-dvr')).toBe(true);
+      expect(content.hasAttribute('data-dvr')).toBe(true);
+    });
+  });
+
+  it('does not mark its parts without live state', async () => {
+    const provider = document.createElement('test-controls-player-provider') as TestPlayerProviderElement;
+    const controls = createDefinedElement(ControlsElement);
+    const content = createDefinedElement(ControlsContentElement);
+
+    controls.append(content);
+    document.body.append(provider);
+    provider.append(controls);
+
+    await controls.updateComplete;
+
+    await waitForAssertion(() => {
+      expect(content.hasAttribute('data-visible')).toBe(true);
+      expect(content.hasAttribute('data-dvr')).toBe(false);
     });
   });
 

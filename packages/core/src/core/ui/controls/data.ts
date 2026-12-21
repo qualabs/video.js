@@ -9,4 +9,6 @@ export const ControlsDataAttrs = {
   userActive: 'data-user-active',
   /** Present when playback has started. */
   started: 'data-started',
+  /** Present when the stream is live with its whole history seekable (DVR). */
+  dvr: 'data-dvr',
 } as const satisfies StateAttrMap<ControlsState>;

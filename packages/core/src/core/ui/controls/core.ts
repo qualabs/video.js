@@ -1,4 +1,4 @@
-import type { MediaControlsState, MediaPlaybackState } from '@videojs/media';
+import type { MediaControlsState, MediaLiveState, MediaPlaybackState } from '@videojs/media';
 import { defaults } from '@videojs/utils/object';
 import type { NonNullableObject } from '@videojs/utils/types';
 
@@ -16,6 +16,13 @@ export interface ControlsProps {
  */
 export type ControlsPlaybackState = Pick<MediaPlaybackState, 'started'>;
 
+/**
+ * The live state the controls read.
+ *
+ * @internal
+ */
+export type ControlsLiveState = Pick<MediaLiveState, 'targetLiveWindow'>;
+
 export interface ControlsState {
   /** Whether the controls are visible. */
   visible: boolean;
@@ -26,6 +33,11 @@ export interface ControlsState {
    * button hides while it is pending instead.
    */
   started: boolean;
+  /**
+   * Whether the stream is live and keeps its whole history seekable (`targetLiveWindow` is `Infinity`), such as an HLS
+   * event playlist. Live skins show their timeline only then.
+   */
+  dvr: boolean;
 }
 
 /** @internal */
@@ -37,6 +49,7 @@ export class ControlsCore {
   #props = { ...ControlsCore.defaultProps };
   #media: MediaControlsState | null = null;
   #playback: ControlsPlaybackState | null = null;
+  #live: ControlsLiveState | null = null;
 
   constructor(props?: ControlsProps) {
     if (props) this.setProps(props);
@@ -54,19 +67,25 @@ export class ControlsCore {
     this.#playback = playback;
   }
 
+  setLive(live: ControlsLiveState | null): void {
+    this.#live = live;
+  }
+
   getState(): ControlsState | null {
     const media = this.#media;
     const playback = this.#playback;
 
     const started = !!playback?.started;
+    const dvr = this.#live?.targetLiveWindow === Number.POSITIVE_INFINITY;
 
-    if (!media) return this.#props.visibility === 'always' ? { visible: true, userActive: true, started } : null;
+    if (!media) return this.#props.visibility === 'always' ? { visible: true, userActive: true, started, dvr } : null;
 
     return {
       // A viewer who hid the controls hides them even where the skin keeps them visible.
       visible: media.controls !== false && (this.#props.visibility === 'always' || media.controlsVisible),
       userActive: media.userActive,
       started,
+      dvr,
     };
   }
 }
@@ -76,4 +95,5 @@ export namespace ControlsCore {
   export type Props = ControlsProps;
   export type State = ControlsState;
   export type PlaybackState = ControlsPlaybackState;
+  export type LiveState = ControlsLiveState;
 }

@@ -270,8 +270,13 @@ function ControlsHiddenFixture({
   return (
     <ControlsContextProvider
       value={{
-        state: { visible, userActive: visible, started: true },
-        stateAttrMap: { visible: 'data-visible', userActive: 'data-user-active', started: 'data-started' },
+        state: { visible, userActive: visible, started: true, dvr: false },
+        stateAttrMap: {
+          visible: 'data-visible',
+          userActive: 'data-user-active',
+          started: 'data-started',
+          dvr: 'data-dvr',
+        },
       }}
     >
       <MenuRoot defaultOpen onOpenChange={onOpenChange}>

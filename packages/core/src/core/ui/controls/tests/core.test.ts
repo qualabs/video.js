@@ -14,6 +14,7 @@ describe('ControlsCore', () => {
         visible: true,
         userActive: true,
         started: false,
+        dvr: false,
       });
     });
 
@@ -22,7 +23,7 @@ describe('ControlsCore', () => {
 
       core.setMedia(createControlsState({ controlsVisible: false, userActive: false }));
 
-      expect(core.getState()).toEqual({ visible: true, userActive: false, started: false });
+      expect(core.getState()).toEqual({ visible: true, userActive: false, started: false, dvr: false });
     });
 
     it('projects visible and userActive independently', () => {
@@ -34,6 +35,7 @@ describe('ControlsCore', () => {
         visible: true,
         userActive: true,
         started: false,
+        dvr: false,
       });
 
       core.setMedia(createControlsState({ controlsVisible: true, userActive: false }));
@@ -41,6 +43,7 @@ describe('ControlsCore', () => {
         visible: true,
         userActive: false,
         started: false,
+        dvr: false,
       });
 
       core.setMedia(createControlsState({ controlsVisible: false, userActive: true }));
@@ -48,6 +51,7 @@ describe('ControlsCore', () => {
         visible: false,
         userActive: true,
         started: false,
+        dvr: false,
       });
 
       core.setMedia(createControlsState({ controlsVisible: false, userActive: false }));
@@ -55,6 +59,7 @@ describe('ControlsCore', () => {
         visible: false,
         userActive: false,
         started: false,
+        dvr: false,
       });
     });
 
@@ -85,7 +90,37 @@ describe('ControlsCore', () => {
 
       core.setPlayback({ started: true });
 
-      expect(core.getState()).toEqual({ visible: true, userActive: true, started: true });
+      expect(core.getState()).toEqual({ visible: true, userActive: true, started: true, dvr: false });
+    });
+
+    it('reports dvr only while the live window keeps the whole history seekable', () => {
+      const core = new ControlsCore();
+
+      core.setMedia(createControlsState());
+      expect(core.getState()?.dvr).toBe(false);
+
+      core.setLive({ targetLiveWindow: Number.NaN });
+      expect(core.getState()?.dvr).toBe(false);
+
+      core.setLive({ targetLiveWindow: 0 });
+      expect(core.getState()?.dvr).toBe(false);
+
+      core.setLive({ targetLiveWindow: 30 });
+      expect(core.getState()?.dvr).toBe(false);
+
+      core.setLive({ targetLiveWindow: Number.POSITIVE_INFINITY });
+      expect(core.getState()?.dvr).toBe(true);
+
+      core.setLive(null);
+      expect(core.getState()?.dvr).toBe(false);
+    });
+
+    it('reports dvr without controls state in always mode', () => {
+      const core = new ControlsCore({ visibility: 'always' });
+
+      core.setLive({ targetLiveWindow: Number.POSITIVE_INFINITY });
+
+      expect(core.getState()?.dvr).toBe(true);
     });
   });
 });

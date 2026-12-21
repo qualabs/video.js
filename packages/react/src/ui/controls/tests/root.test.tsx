@@ -97,4 +97,30 @@ describe('ControlsContent', () => {
 
     expect(getByTestId('controls').hasAttribute('data-started')).toBe(true);
   });
+
+  it('marks the controls surface on a DVR stream only', () => {
+    const controls = { controlsVisible: true, userActive: true };
+
+    const live = createPlayerWrapper({ ...controls, liveEdgeStart: 90, targetLiveWindow: 0 });
+    const { getByTestId, unmount } = render(
+      <ControlsRoot>
+        <ControlsContent data-testid="controls" />
+      </ControlsRoot>,
+      { wrapper: live.Wrapper }
+    );
+
+    expect(getByTestId('controls').hasAttribute('data-dvr')).toBe(false);
+    unmount();
+
+    const dvr = createPlayerWrapper({ ...controls, liveEdgeStart: 90, targetLiveWindow: Number.POSITIVE_INFINITY });
+
+    render(
+      <ControlsRoot>
+        <ControlsContent data-testid="controls" />
+      </ControlsRoot>,
+      { wrapper: dvr.Wrapper }
+    );
+
+    expect(getByTestId('controls').hasAttribute('data-dvr')).toBe(true);
+  });
 });
