@@ -198,7 +198,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#reload();
   }
 
-  /** As on a media element, a fatal error leaves it as it was. */
+  /** Unchanged by a fatal error, as on a media element. */
   get paused(): boolean {
     return this.#paused;
   }
@@ -494,8 +494,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#playAbort = new AbortController();
   }
 
-  // A media element's internal play steps, against what the failed session left: no Player is built. As natively, a
-  // source that never reached metadata, or is not supported, cannot play.
+  // A media element's play steps after an error, without rebuilding the Player.
   async #playAfterError(error: MediaError, signal: AbortSignal): Promise<void> {
     if (this.#failedBeforeMetadata || error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
       throw new DOMException(NO_SUPPORTED_SOURCES, 'NotSupportedError');
@@ -559,8 +558,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('targetlivewindowchange'));
   }
 
-  // As natively, a failure before metadata rejects pending plays with `NotSupportedError`, though the reported code
-  // still tells a network failure apart. They are rejected before `error`, so a play from its listener is not.
+  // Pending plays are rejected before `error`, so a play() from its listener is not.
   #fail(error: MediaError, beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA): void {
     if (this.#error) return;
 
@@ -781,7 +779,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   // Playa reports its first rendered frame, which the MSE path presents before `play()`. Starting after it is announced
   // by `#onPlay`.
   #onPlaying(): void {
-    // Playa can still report a frame or a stall after a fatal error; playback has ended by then.
+    // Playa can still report frames and stalls after a fatal error.
     if (this.#error) return;
 
     if (this.#stall) {

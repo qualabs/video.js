@@ -217,7 +217,6 @@ function timeRanges(ranges: { length: number; start(index: number): number; end(
   return Array.from({ length: ranges.length }, (_, index) => [ranges.start(index), ranges.end(index)]);
 }
 
-/** Playa's order for a fatal error: its state is already `error` when it emits `error`, then `statechange`. */
 function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST): void {
   vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
   emit('error', { severity: 'fatal', code, message: 'playa failure' });
@@ -1602,7 +1601,6 @@ describe('OpenMoqAdapter', () => {
         emit('seeked', { currentTime: 5_000 });
         await nextEvent(media, 'seeked');
         failPlaya(emit);
-        // Playa seeks only while playing or paused, and rejects before announcing.
         seek.mockRejectedValue(new Error('Cannot seek in state error; expected playing or paused'));
 
         if (paused) media.pause();
