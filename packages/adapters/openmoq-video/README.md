@@ -39,12 +39,12 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 
 ## Errors
 
-A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection, a
-failed media subscription or a failed seek is a network error (2), a decoder failure is a decode error (3), and a
-catalog that fails to load or parse, or a relay that refuses the stream, is source not supported (4). Any other fatal
-code is a custom error (100) with Playa's message. The adapter never seeks, so Playa does not report a failed seek today.
-Playa's code and message stay in `error.data` as `playaErrorCode` and `message`. A recoverable Playa error leaves
-`error` unset.
+A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection, a failed
+media subscription or a failed seek is a network error (2), a decoder failure is a decode error (3), and a catalog that
+fails to load or parse, or a relay that refuses the stream, is source not supported (4). Any other fatal code is a
+custom error (100) with Playa's message. A seek that fails without a fatal error ends with `seeked`, and playback stays
+where it was or goes back to live. Playa's code and message stay in `error.data` as `playaErrorCode` and `message`. A
+recoverable Playa error leaves `error` unset.
 
 A browser Playa cannot play in (no WebTransport in a secure context, or no decoder) fails with code 4 before it
 connects, with no `loadstart`, and Playa's support report in `error.data.support`. A relay that closes the session
@@ -52,8 +52,22 @@ also ends with a network error: Playa treats the closed session as terminal, so 
 
 ## Status
 
-The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter cannot seek and has no
-captions. Its exports are internal and may change without a major release.
+The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter seeks only within the live
+window of a stream that publishes an MSF media timeline (verified on CMAF and LOC), and has no captions.
+Its exports are internal and may change without a major release.
+
+## Known limitations
+
+- While paused, the live edge stays where it was at the pause. Playa stops its media timeline with playback, so
+  `liveEdgeStart`, the end of `seekable` and the LIVE button do not move until playback resumes, and then catch up
+  within a second or two. Paused at the edge, the LIVE button reads as live and cannot be pressed. A seek to live while
+  paused lands on the edge as it was at the pause only once an earlier seek has landed; before that it settles where it
+  is, with one `seeking` and one `seeked` and no error.
+- With an MSF `accessibleWindowTime`, the start of `seekable` keeps sliding while paused and can reach the frozen end.
+  The window then stays open but empty until playback resumes, and a seek in it settles where it is, with one
+  `seeking` and one `seeked` and no error.
+- A LOC stream that plays live (before any seek) resumes at the live edge after a pause, skipping what was published
+  while paused. After a seek, LOC resumes where it paused, like CMAF.
 
 ## License
 

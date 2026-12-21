@@ -100,7 +100,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #liveEdgeAnchor: LiveEdgeAnchor | null = null;
   #stall: Stall | null = null;
   #seeking = false;
+  #seekAnnouncements = 0;
   #seekableEnd = Number.NaN;
+  #dvr = false;
+  #hasSeeked = false;
   #liveProgressInterval: ReturnType<typeof setInterval> | null = null;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
@@ -207,15 +210,21 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return this.#catalogTrack?.isLive === false ? MediaStreamTypes.ON_DEMAND : MediaStreamTypes.LIVE;
   }
 
-  // Playa cannot seek back yet, so live is a sliding window.
+  // Live is a sliding window until Playa has a media timeline to seek in.
   get targetLiveWindow(): number {
-    return this.streamType === MediaStreamTypes.LIVE ? 0 : Number.NaN;
+    if (this.streamType !== MediaStreamTypes.LIVE) return Number.NaN;
+
+    return this.#dvr ? Number.POSITIVE_INFINITY : 0;
   }
 
-  // Playa exposes no live edge, so it is estimated: it starts at the newest group and then runs on wall time from
-  // `playing`. A pause leaves the playhead behind it, and so does a CMAF stall (LOC play time runs through stalls).
+  // With a media timeline, the live edge is its newest entry. Without one Playa exposes no live edge, so it is
+  // estimated: it starts at the newest group and then runs on wall time from `playing`. A pause leaves the playhead
+  // behind it, and so does a CMAF stall (LOC play time runs through stalls).
   get liveEdgeStart(): number {
     if (this.streamType !== MediaStreamTypes.LIVE || this.ended) return Number.NaN;
+
+    const duration = this.#player?.duration;
+    if (this.#dvr && !isUndefined(duration)) return duration / 1000;
 
     const anchor = this.#liveEdgeAnchor;
     if (!anchor) return this.currentTime;
@@ -223,12 +232,15 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return anchor.currentTime + (performance.now() - anchor.wallTime) / 1000;
   }
 
-  // Playa can only jump to live, so the estimated live edge is the only seekable position. It moves only with
-  // `progress`, so a seek to the end the store last read is still a seek to it.
+  // Playa's media timeline, or without one the live edge alone, which Playa can only jump to. The end moves only with
+  // `progress`, so a seek to the end the store last read is still a seek to live.
   get seekable(): TimeRangeLike {
     const end = this.#seekableEnd;
+    if (Number.isNaN(end)) return NO_TIME_RANGES_YET;
 
-    return Number.isNaN(end) ? NO_TIME_RANGES_YET : createTimeRange(end, end);
+    const start = this.#player?.seekableStart;
+
+    return createTimeRange(this.#dvr && !isUndefined(start) ? Math.min(start / 1000, end) : end, end);
   }
 
   // LOC frames go to the canvas, which has no buffer to report. The video's buffer is moved onto Playa's time.
@@ -319,13 +331,23 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     return (time ?? 0) / 1000;
   }
-  // Only a seek to the end of `seekable` moves, through Playa's jump to live; any other settles where it is, and is
-  // still announced so callers awaiting `seeked` resume. Playa jumps only while playing, and resumes at live itself.
+  // A seek to the end of `seekable` goes back to live; with a media timeline any other seeks within it, clamped to its
+  // start, so a seek in an empty one is a seek to live. One that does not move settles where it is, and is still
+  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing. After a pause, LOC that
+  // plays live resumes at live; CMAF, and LOC after a seek, resume where they paused.
   set currentTime(value: number) {
-    if (value >= this.#seekableEnd && this.#player?.jumpToLive()) return;
+    const player = this.#player;
 
-    this.dispatchEvent(new Event('seeking'));
-    queueMicrotask(() => this.dispatchEvent(new Event('seeked')));
+    const target = this.#dvr ? Math.max(value, this.seekable.start(0)) : value;
+
+    if (player && this.#dvr && target < this.#seekableEnd) {
+      this.#seek(player, target * 1000);
+      return;
+    }
+
+    if (player && target >= this.#seekableEnd && this.#goLive(player)) return;
+
+    this.#settleInPlace();
   }
 
   get duration(): number {
@@ -399,17 +421,55 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       player.on('timeupdate', () => this.#onTimeUpdate(player)),
       player.on('seeking', () => this.#onSeeking()),
       player.on('seeked', () => this.#onSeeked(player)),
+      player.on('durationchange', () => this.#updateLiveWindow()),
       player.on('stall', () => this.#onStall(player)),
       player.on('unstall', () => this.#endStall()),
       player.on('volumechange', ({ volume }) => this.#onVolumeChange(volume)),
       player.on('statechange', ({ state }) => this.#onStateChange(state)),
       player.on('ended', () => this.dispatchEvent(new Event('ended'))),
-      player.on('error', ({ severity, code, message }) => this.#onError(severity, code, message)),
+      player.on('error', ({ severity, code, message }) => this.#onError(player, severity, code, message)),
     ];
     this.#playerState = player.state;
     this.dispatchEvent(new Event('loadstart'));
 
     await player.load();
+  }
+
+  // Playa refuses to jump to live once it has seeked, so a seek to its newest entry takes the viewer back instead.
+  // Before any seek a refusal means there is nothing newer or Playa is not playing, and seeking would end the jump for
+  // the session. While paused that entry is the one Playa froze at the pause, and outside an `accessibleWindowTime`
+  // Playa rejects the seek before announcing it, so it settles in place.
+  #goLive(player: Player): boolean {
+    if (player.jumpToLive()) return true;
+
+    if (!this.#dvr || !this.#hasSeeked) return false;
+
+    this.#seek(player, player.duration ?? this.#seekableEnd * 1000);
+    return true;
+  }
+
+  // Playa usually announces no seek it refuses, so a refused one settles in place, or leaves a pending seek to land;
+  // one it announced ends as failed.
+  #seek(player: Player, timeMs: number): void {
+    const announcements = this.#seekAnnouncements;
+
+    player.seek(timeMs).then(
+      () => {
+        if (player === this.#player) this.#hasSeeked = true;
+      },
+      () => {
+        if (player !== this.#player) return;
+
+        if (this.#seekAnnouncements !== announcements) {
+          if (this.#seeking) this.#onSeekFailed(player);
+        } else if (!this.#seeking) this.#settleInPlace();
+      }
+    );
+  }
+
+  #settleInPlace(): void {
+    this.dispatchEvent(new Event('seeking'));
+    queueMicrotask(() => this.dispatchEvent(new Event('seeked')));
   }
 
   #abortPlay(message = 'The play() request was interrupted by a new load request.'): void {
@@ -434,6 +494,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#stall = null;
     this.#seeking = false;
     this.#seekableEnd = Number.NaN;
+    this.#dvr = false;
+    this.#hasSeeked = false;
     this.#stopLiveProgress();
 
     if (player) this.#teardown = player.destroy().catch(noop);
@@ -509,6 +571,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#catalogTrack = catalogTracks.find((track) => track.name === level?.trackName) ?? catalogTracks[0];
     this.#readyState = MediaReadyState.HAVE_METADATA;
+    this.#dvr = this.streamType === MediaStreamTypes.LIVE && this.#hasLiveWindow(player);
     this.#seekableEnd = this.liveEdgeStart;
     this.dispatchEvent(new Event('loadedmetadata'));
     this.dispatchEvent(new Event('durationchange'));
@@ -540,9 +603,14 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (previous === 'playing') this.dispatchEvent(new Event('pause'));
   }
 
-  // Only a fatal error stops playback; Playa keeps going after a recoverable one.
-  #onError(severity: 'fatal' | 'recoverable', code: number, message: string): void {
-    if (severity !== 'fatal') return;
+  // Only a fatal error stops playback; Playa keeps going after a recoverable one. A failed seek is followed by no
+  // `seeked`: playback stays where it was, or Playa takes it back to live.
+  #onError(player: Player, severity: 'fatal' | 'recoverable', code: number, message: string): void {
+    if (severity !== 'fatal') {
+      if (code === PlayerErrorCode.SEEK_FAILED && this.#seeking) this.#onSeekFailed(player);
+
+      return;
+    }
 
     if (__DEV__) console.warn(`[openmoq-video] Playa failed with error 0x${code.toString(16)}: ${message}`);
 
@@ -551,6 +619,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const error = new MediaError(useCanonicalMessage ? undefined : message, mediaErrorCode, true);
 
     error.data = { playaErrorCode: code, message };
+    this.#seeking = false;
     this.#fail(error);
   }
 
@@ -592,10 +661,29 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #startLiveProgress(): void {
     if (this.streamType !== MediaStreamTypes.LIVE || this.#liveProgressInterval !== null) return;
 
-    this.#liveProgressInterval = setInterval(() => {
-      this.#seekableEnd = this.liveEdgeStart;
-      this.dispatchEvent(new Event('progress'));
-    }, 1_000);
+    this.#liveProgressInterval = setInterval(() => this.#updateLiveWindow(), 1_000);
+  }
+
+  // Playa announces no change to whether it can seek, such as losing its timeline on a session handover, so the window
+  // is read again on each tick as well as with the newest entry.
+  #updateLiveWindow(): void {
+    const player = this.#player;
+    if (!player || this.streamType !== MediaStreamTypes.LIVE) return;
+
+    const targetLiveWindow = this.targetLiveWindow;
+
+    this.#dvr = this.#hasLiveWindow(player);
+    this.#seekableEnd = this.liveEdgeStart;
+    this.dispatchEvent(new Event('progress'));
+    this.#dispatchTargetLiveWindowChange(targetLiveWindow);
+  }
+
+  // A window opens only with a start. Playa can lose the start while it still covers the timeline (with an
+  // `accessibleWindowTime`, the start slides on wall time while paused), so an open window then stays open and empty.
+  #hasLiveWindow(player: Player): boolean {
+    if (!player.seekable || isUndefined(player.duration)) return false;
+
+    return this.#dvr || !isUndefined(player.seekableStart);
   }
 
   #stopLiveProgress(): void {
@@ -607,6 +695,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   #onSeeking(): void {
     this.#seeking = true;
+    this.#seekAnnouncements++;
     this.dispatchEvent(new Event('seeking'));
   }
 
@@ -618,8 +707,19 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
       if (player.activeMediaType === 'canvas') this.#anchorLiveEdge();
 
+      // A SEEK_FAILED that Playa reports while a later seek prepares has already ended that seek.
+      if (!this.#seeking) return;
+
       this.#seeking = false;
       this.dispatchEvent(new Event('seeked'));
+    });
+  }
+
+  // Playa can report one failed seek more than once, and a media element fires one `seeked` per seek.
+  #onSeekFailed(player: Player): void {
+    this.#seeking = false;
+    queueMicrotask(() => {
+      if (player === this.#player) this.dispatchEvent(new Event('seeked'));
     });
   }
 
