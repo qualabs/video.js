@@ -56,6 +56,17 @@ The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. Th
 window of a stream that publishes an MSF media timeline (verified on CMAF and LOC), and has no captions.
 Its exports are internal and may change without a major release.
 
+## Known limitations
+
+- While paused, the live edge stays where it was at the pause. Playa stops its media timeline with playback, so
+  `liveEdgeStart`, the end of `seekable` and the LIVE button do not move until playback resumes, and then catch up
+  within a second or two. Paused at the edge, the LIVE button reads as live and cannot be pressed; a seek to live while
+  paused lands on the edge as it was at the pause.
+- With an MSF `accessibleWindowTime`, the start of `seekable` keeps sliding while paused and can reach the frozen end.
+  The window then stays open but empty, and any seek in it goes back to live, until playback resumes.
+- A LOC stream resumes at the live edge after a pause, skipping what was published while paused. A CMAF stream resumes
+  where it paused.
+
 ## License
 
 [Apache-2.0](../../../LICENSE)
