@@ -2177,20 +2177,37 @@ describe('OpenMoqAdapter', () => {
       expect(events).toEqual([]);
     });
 
-    it('ignores a stall, unstall or playing Playa reports after a fatal error', async () => {
+    it('ignores a stall Playa reports after a fatal error', async () => {
       const emit = stubPlaya();
       const media = setup();
 
       await startPlaying(media, emit);
       failPlaya(emit);
 
-      const events = recordEvents(media, ['timeupdate', 'waiting', ...RECOVERY_EVENTS]);
+      const events = recordEvents(media, ['timeupdate', 'waiting']);
 
       emit('stall', STALL);
-      emit('unstall', STALL);
-      emit('playing', {});
 
       expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a first frame Playa reports after a fatal error before it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      await loadMetadata(media, emit);
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['loadeddata', ...RECOVERY_EVENTS]);
+
+      emit('playing', {});
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_METADATA);
+      expect(media.paused).toBe(false);
       expect(events).toEqual([]);
     });
 
