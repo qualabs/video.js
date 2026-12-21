@@ -735,7 +735,7 @@ import { MuxVideo } from '@videojs/react/media/mux-video';
 
 You get `targetLiveWindow` and `liveEdgeStart` in player state, plus a live button that jumps to the live edge. The live preset doesn't include `streamType` state and doesn't force a source to be live. The Mux media reads the stream type from the manifest: `targetLiveWindow` is `NaN` for an on-demand or unknown source, `0` for a sliding live window, and `Infinity` for a live event with playback history. See <DocsLink slug="reference/api/feature-live">the live feature</DocsLink>.
 
-The live skins have no time slider. To preserve DVR scrubbing, add one to custom UI or installed skin source; follow <DocsLink slug="guides/live-streams" anchor="dvr-let-users-scrub-back">the DVR setup</DocsLink>.
+The live video skins show the current time and a time slider for a DVR stream, one whose `targetLiveWindow` is `Infinity`. To show DVR scrubbing in another layout, follow <DocsLink slug="guides/live-streams" anchor="dvr-let-users-scrub-back">the DVR setup</DocsLink>.
 
 The live composition leaves out playback-rate state, so live skins have no speed menu. Their settings menu holds quality, audio track, and captions. If you need playback rate on a live player, build your own player from a feature list rather than taking the preset's.
 

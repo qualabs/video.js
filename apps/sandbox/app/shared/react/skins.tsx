@@ -292,7 +292,7 @@ export function VideoSkinComponent({
 
   if (!Component) return null;
 
-  // The live skin has no time slider, so it takes no thumbnail override; the prop would land on its container.
+  // The live skin takes no thumbnail override; the prop would land on its container.
   const thumbnailProps: Pick<VideoSkinProps, 'renderThumbnail'> = live ? {} : { renderThumbnail };
 
   // SAFETY: React 19 hands `ref` to a function component as a prop, and every skin spreads its props onto the container.

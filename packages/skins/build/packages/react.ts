@@ -183,7 +183,7 @@ function reactSkinWrapper(options: {
   readonly generatedComponent: string;
   readonly importSource: string;
   readonly video: boolean;
-  /** Live skins have no time slider, so they take no thumbnail render override. */
+  /** Live skins take no thumbnail render override; their DVR time slider keeps the default thumbnail. */
   readonly live: boolean;
 }): string {
   const props = `${options.component}Props`;

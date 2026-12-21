@@ -87,7 +87,7 @@ The examples use <DocsLink slug="reference/components/hlsjs-video">`HlsJsVideo`<
 The examples use <DocsLink slug="reference/components/hlsjs-video">`<hlsjs-video>`</DocsLink>. The smaller <DocsLink slug="reference/components/hls-video">`<hls-video>`</DocsLink> also reports live state; use it when its supported feature set fits your stream.
 </FrameworkCase>
 
-The `liveVideoFeatures` bundle starts from <DocsLink slug="guides/features">`videoFeatures`</DocsLink>, adds the live feature, and omits playback rate. The live presets also ship skins without a time slider, duration display, or current-time display.
+The `liveVideoFeatures` bundle starts from <DocsLink slug="guides/features">`videoFeatures`</DocsLink>, adds the live feature, and omits playback rate. The live video skins show the current time and a time slider only for DVR streams, those whose `targetLiveWindow` is `Infinity`. Neither live preset's skins show a duration.
 
 Both bundles are plain arrays, so extending one is a spread:
 
@@ -146,12 +146,14 @@ LiveButton treats playback as live when the playhead is no more than five second
 
 ### DVR: let users scrub back
 
+The live video skins already handle a live event whose seekable history starts at zero, such as an HLS `EVENT` playlist: the media reports `targetLiveWindow` as `Infinity`, the controls set `data-dvr`, and the skins show the current time and a time slider whose maximum follows the seekable end. The live button turns from "at the live edge" to "go to live" once the viewer seeks back.
+
 <FrameworkCase frameworks={["react"]}>
-For a live event whose seekable history starts at zero, add a <DocsLink slug="reference/components/time-slider">TimeSlider</DocsLink> to your custom UI or <DocsLink slug="guides/customize-skins" anchor="style-skin-source">customized live skin</DocsLink>. Its maximum follows the seekable end. For a sliding window whose start moves forward, build a slider from the current `seekable` start and end; the built-in slider would include expired times.
+In custom UI, add a <DocsLink slug="reference/components/time-slider">TimeSlider</DocsLink> inside the controls and show it while they have `data-dvr`. For a sliding window whose start moves forward, build a slider from the current `seekable` start and end; the built-in slider would include expired times.
 </FrameworkCase>
 
 <FrameworkCase frameworks={["html"]}>
-For a live event whose seekable history starts at zero, add a <DocsLink slug="reference/components/time-slider">`<media-time-slider>`</DocsLink> to your custom UI or <DocsLink slug="guides/customize-skins" anchor="style-skin-source">customized live skin</DocsLink>. Its maximum follows the seekable end. For a sliding window whose start moves forward, build a slider from the current `seekable` start and end; the built-in slider would include expired times.
+In custom UI, add a <DocsLink slug="reference/components/time-slider">`<media-time-slider>`</DocsLink> inside `<media-controls>` and show it while the controls have `data-dvr`. For a sliding window whose start moves forward, build a slider from the current `seekable` start and end; the built-in slider would include expired times.
 </FrameworkCase>
 
 ### Switch UI by stream type

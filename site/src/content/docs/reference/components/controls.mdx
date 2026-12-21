@@ -77,6 +77,8 @@ User activity is tracked via pointer movement, keyboard input, and focus events 
 
 The controls also report whether playback has started, with `data-started`. A pending autoplay counts as started, matching the play button. Pausing does not clear it.
 
+With the live feature, the controls report `data-dvr` while the stream is live and keeps its whole history seekable: `targetLiveWindow` is `Infinity`, as for an HLS event playlist. The live video skins show their time slider only then.
+
 `visibility` selects between the two modes. The default, `auto`, follows the player's controls visibility state as described above. `always` keeps the controls visible and reports the user as active regardless of playback or idle state, and works without the controls feature.
 
 </FrameworkCase>

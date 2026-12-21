@@ -8,11 +8,11 @@ import FrameworkCase from '@/components/docs/FrameworkCase.astro';
 import PresetFeatures from '@/components/docs/api-reference/PresetFeatures.astro';
 
 <FrameworkCase frameworks={["react"]}>
-`@videojs/react/live-video` is the preset for live video streams. It bundles `LiveVideoPlayer`, the `liveVideoFeatures` bundle it is configured with, four skins that swap the time slider and time displays for a Live button, and the `Video` media component. See <DocsLink slug="guides/presets">Presets</DocsLink> for how presets fit together and <DocsLink slug="guides/live-streams">Live streams</DocsLink> for playing a live source.
+`@videojs/react/live-video` is the preset for live video streams. It bundles `LiveVideoPlayer`, the `liveVideoFeatures` bundle it is configured with, four skins that swap the time slider and time displays for a Live button, except on DVR streams, and the `Video` media component. See <DocsLink slug="guides/presets">Presets</DocsLink> for how presets fit together and <DocsLink slug="guides/live-streams">Live streams</DocsLink> for playing a live source.
 </FrameworkCase>
 
 <FrameworkCase frameworks={["html"]}>
-`@videojs/html/live-video` is the preset for live video streams. It bundles the `<live-video-player>` element, the `liveVideoFeatures` bundle it is configured with, and four skins that swap the time slider and time displays for a Live button, and plays through the browser's native `<video>`. See <DocsLink slug="guides/presets">Presets</DocsLink> for how presets fit together and <DocsLink slug="guides/live-streams">Live streams</DocsLink> for playing a live source.
+`@videojs/html/live-video` is the preset for live video streams. It bundles the `<live-video-player>` element, the `liveVideoFeatures` bundle it is configured with, and four skins that swap the time slider and time displays for a Live button, except on DVR streams, and plays through the browser's native `<video>`. See <DocsLink slug="guides/presets">Presets</DocsLink> for how presets fit together and <DocsLink slug="guides/live-streams">Live streams</DocsLink> for playing a live source.
 </FrameworkCase>
 
 ## Import
