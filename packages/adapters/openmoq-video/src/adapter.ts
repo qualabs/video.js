@@ -332,9 +332,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return (time ?? 0) / 1000;
   }
   // A seek to the end of `seekable` goes back to live; with a media timeline any other seeks within it, clamped to its
-  // start, so any seek in an empty one goes back to live. One that does not move settles where it is, and is still
-  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing; after a pause LOC resumes
-  // at live and CMAF where it paused.
+  // start, so a seek in an empty one is a seek to live. One that does not move settles where it is, and is still
+  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing. After a pause, LOC that
+  // plays live resumes at live; CMAF, and LOC after a seek, resume where they paused.
   set currentTime(value: number) {
     const player = this.#player;
 
@@ -437,7 +437,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa refuses to jump to live once it has seeked, so a seek to its newest entry takes the viewer back instead.
   // Before any seek a refusal means there is nothing newer or Playa is not playing, and seeking would end the jump for
-  // the session.
+  // the session. While paused that entry is the one Playa froze at the pause, and outside an `accessibleWindowTime`
+  // Playa rejects the seek before announcing it, so it settles in place.
   #goLive(player: Player): boolean {
     if (player.jumpToLive()) return true;
 

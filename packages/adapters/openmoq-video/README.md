@@ -60,12 +60,14 @@ Its exports are internal and may change without a major release.
 
 - While paused, the live edge stays where it was at the pause. Playa stops its media timeline with playback, so
   `liveEdgeStart`, the end of `seekable` and the LIVE button do not move until playback resumes, and then catch up
-  within a second or two. Paused at the edge, the LIVE button reads as live and cannot be pressed; a seek to live while
-  paused lands on the edge as it was at the pause.
+  within a second or two. Paused at the edge, the LIVE button reads as live and cannot be pressed. A seek to live while
+  paused lands on the edge as it was at the pause only once an earlier seek has landed; before that it settles where it
+  is, with one `seeking` and one `seeked` and no error.
 - With an MSF `accessibleWindowTime`, the start of `seekable` keeps sliding while paused and can reach the frozen end.
-  The window then stays open but empty, and any seek in it goes back to live, until playback resumes.
-- A LOC stream resumes at the live edge after a pause, skipping what was published while paused. A CMAF stream resumes
-  where it paused.
+  The window then stays open but empty until playback resumes, and a seek in it settles where it is, with one
+  `seeking` and one `seeked` and no error.
+- A LOC stream that plays live (before any seek) resumes at the live edge after a pause, skipping what was published
+  while paused. After a seek, LOC resumes where it paused, like CMAF.
 
 ## License
 
