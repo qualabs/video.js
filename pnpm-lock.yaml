@@ -201,15 +201,15 @@ catalogs:
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.1.0
   vitest@*: 5.0.3
-  '@openmoq/browser': file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz
-  '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz
-  '@openmoq/locmaf': file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz
-  '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz
-  '@openmoq/playa': file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz
-  '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz
-  '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
-  '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
-  '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz
+  '@openmoq/browser': file:vendor/openmoq/openmoq-browser-0.7.0-fcab895.tgz
+  '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz
+  '@openmoq/locmaf': file:vendor/openmoq/openmoq-locmaf-0.7.0-fcab895.tgz
+  '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz
+  '@openmoq/playa': file:vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz
+  '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz
+  '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz
+  '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz
+  '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz
 
 importers:
 
@@ -768,8 +768,8 @@ importers:
   packages/adapters/openmoq-video:
     dependencies:
       '@openmoq/playa':
-        specifier: file:../../../vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz
-        version: file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz
+        specifier: file:../../../vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz
+        version: file:vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz
       '@videojs/media':
         specifier: workspace:*
         version: link:../../media
@@ -1570,10 +1570,10 @@ importers:
     dependencies:
       '@svta/cml-error-codes':
         specifier: ^0.1.1
-        version: 0.1.2(@svta/cml-utils@1.6.2)
+        version: 0.1.2(@svta/cml-utils@1.9.0)
       '@svta/cml-utils':
         specifier: ^1.6.1
-        version: 1.6.2
+        version: 1.9.0
       '@videojs/media':
         specifier: workspace:*
         version: link:../media
@@ -4108,40 +4108,40 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@openmoq/browser@file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-0LAHV1cDWXaJf+o+VYM9TIrgOskyEE1k5PE/aYZb/Jsb3j2afcA93VjGnqFf7pvHrjPRlIfPvT1eCd6wHFoM8A==, tarball: file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz}
+  '@openmoq/browser@file:vendor/openmoq/openmoq-browser-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-4gg8h7OZx90Ctk1iNQxtFWKCxAeUeH4vExI121og4wr4eZXHscdO+9LXukJf1tZoU0sTJo/Qz1jtOBQMlyDClw==, tarball: file:vendor/openmoq/openmoq-browser-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/loc@file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-85Pyz/+Aswj/utYNadF9j8fIIse4h/32waYGaozGyjMw/p2vwI6PpGUUHjeDRHJrtRx3QxZG/yEtJxdvz45DdQ==, tarball: file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz}
+  '@openmoq/loc@file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-73iuxJ2pj644Xe8vLMm8fvmIyh8vldguRCknwcvFCFRHsgOnlm/zKRh6xs4cfO1MzT7FI4TF+cOfjUasqeiiFQ==, tarball: file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/locmaf@file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-xxO64XgqFiRCckXfiGZNwTkRIs9CoAjAXYQiZkQPPQRxf5do327MDj9pWh9k8lsO95DBYQmEbFVxUc2zgWJINw==, tarball: file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz}
+  '@openmoq/locmaf@file:vendor/openmoq/openmoq-locmaf-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-WZB1uPgj18GYqLalf7qtTIIR/n/AwUvOasBycGIEEcDTrhNcZ1rnep3ZW8bolY/jWrE/GuSARD8OfWoJQqc3EQ==, tarball: file:vendor/openmoq/openmoq-locmaf-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/msf@file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-K/Chq6Z8TRG6vCDpqJ+1ZxnCNBRT99pzohEPsX6Xh9U5EtbIS0s92fz7JWzFaqHrHp0rlV/ptky5viUfN04DHQ==, tarball: file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz}
+  '@openmoq/msf@file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-3GGLoieNP2j9Sfn2iNxaQRLJ8+R/shY5GNWJB1j3uWYjwASv5GuIMY+I/UKp9MVD6IviYwhGaa7sCmVc5rfHGQ==, tarball: file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/playa@file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-YJnkBiFDs/OVQH/pXBlHq9h3USMzrvzRHIRLtFxNNdALXRGc34gKoBHOGBuV2vxEZQFiQX8fcGU1HvX+T5JCYw==, tarball: file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz}
+  '@openmoq/playa@file:vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-AjkIiKelEpZBmuqiS4sqs8DwsUW2uSDNBv1CsGCCzQn4pzcTivjqGGjh9z3aAZzNgXv6OZHQXK0ttpHXdZY8VQ==, tarball: file:vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/playback@file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-BvBikyXJRLCORhMGTCfQ9xpSGtjy7ULjOFum1C3PUTlrbW6+IpHCTff59gfcOVm10weY5uzGbr3QamD6EYnTuA==, tarball: file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz}
+  '@openmoq/playback@file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-womeCMtx4YY/UYh61bvGaZQcWo2g57F7X/IEtCmDfWXgePS+xSirRFuBJ2+iQvd7oU7r7q+ysDS76o6qbC2BaQ==, tarball: file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/player@file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-TdzQMXwrzJLqNQTblmiGJSi2JBa6wQ/ai7sMcjipmHLaot0flwb2koRDbXAhjZAmFwiMlNVU5JlC1ugco97/0A==, tarball: file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz}
+  '@openmoq/player@file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-VUlzwzHcNEdL7E6xuwP4dHMieBl6z5OQG3gRqQ+EOSFxSZLCiphjhXqzthsN5Y53QiHhLyx3S3e2nmSR5j5JfA==, tarball: file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/transport@file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-/q1yTdq1gj/YK2547g7VwIHT77x4o/jaO0fgOLNcYXown/SThzcW6iiXURyvO2EddEnp0KYJzBSgD4bkDmXhWw==, tarball: file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz}
+  '@openmoq/transport@file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-IDbxqVXzYtpGfL/PR11/UGoGG6rhf506e4I0rFPo1hlu+A8Goh1q+qA5PhnY4UABnAZtXL/v3S8rp6ub/eZpGA==, tarball: file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz}
     version: 0.7.0
 
-  '@openmoq/webtransport@file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz':
-    resolution: {integrity: sha512-0q5SyEPbST99V1o2VlMARqguwjVybVwbaj1PqoJt/zu0fGF+jdgA+47xfK5QQYfURXX6Ssal56pAl1CX6FH6Cg==, tarball: file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz}
+  '@openmoq/webtransport@file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz':
+    resolution: {integrity: sha512-CgyJF0onLFN49iuJHwP1WV+yh4UTjjp6NwNCP0qx0i773JH741OEI5/a9rsX36Oy51BOk46KFT9aPfVwvtKZ+w==, tarball: file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz}
     version: 0.7.0
 
   '@opentelemetry/api-logs@0.214.0':
@@ -6165,10 +6165,6 @@ packages:
 
   '@svta/cml-utils@1.5.0':
     resolution: {integrity: sha512-JMqclD7Akd+GSJiuaYNUHOP2wNtf/nauKeszlYeivSHfi0Lp3pmSW5PXDvJ2dO4aPmmSOQbF0ztTsW9Vcs2Whw==}
-    engines: {node: '>=20'}
-
-  '@svta/cml-utils@1.6.2':
-    resolution: {integrity: sha512-sJ4C70TSf7LmpaBGKK4NpbWWDiQE5ojqVjxsCZ1yDf6x6oj4bObuxC8525+SJAe4EHUfueVAR1I+kDavZmIAzg==}
     engines: {node: '>=20'}
 
   '@svta/cml-utils@1.9.0':
@@ -14794,54 +14790,54 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@openmoq/browser@file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz':
+  '@openmoq/browser@file:vendor/openmoq/openmoq-browser-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz
-      '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz
-      '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
-      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz
+      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz
+      '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz
+      '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz
+      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz
       '@svta/cml-iso-bmff': 2.2.0(@svta/cml-utils@1.9.0)
       '@svta/cml-utils': 1.9.0
 
-  '@openmoq/loc@file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz':
+  '@openmoq/loc@file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
+      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz
 
-  '@openmoq/locmaf@file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz':
+  '@openmoq/locmaf@file:vendor/openmoq/openmoq-locmaf-0.7.0-fcab895.tgz':
     dependencies:
       '@svta/cml-iso-bmff': 2.2.0(@svta/cml-utils@1.9.0)
       '@svta/cml-utils': 1.9.0
 
-  '@openmoq/msf@file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz':
+  '@openmoq/msf@file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz':
     dependencies:
       fast-json-patch: 3.1.2
 
-  '@openmoq/playa@file:vendor/openmoq/openmoq-playa-0.7.0-9979b50.tgz':
+  '@openmoq/playa@file:vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/browser': file:vendor/openmoq/openmoq-browser-0.7.0-9979b50.tgz
-      '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz
-      '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz
-      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz
+      '@openmoq/browser': file:vendor/openmoq/openmoq-browser-0.7.0-fcab895.tgz
+      '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz
+      '@openmoq/player': file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz
+      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz
 
-  '@openmoq/playback@file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz':
+  '@openmoq/playback@file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz
-      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
+      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz
+      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz
 
-  '@openmoq/player@file:vendor/openmoq/openmoq-player-0.7.0-9979b50.tgz':
+  '@openmoq/player@file:vendor/openmoq/openmoq-player-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-9979b50.tgz
-      '@openmoq/locmaf': file:vendor/openmoq/openmoq-locmaf-0.7.0-9979b50.tgz
-      '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-9979b50.tgz
-      '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-9979b50.tgz
-      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
-      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz
+      '@openmoq/loc': file:vendor/openmoq/openmoq-loc-0.7.0-fcab895.tgz
+      '@openmoq/locmaf': file:vendor/openmoq/openmoq-locmaf-0.7.0-fcab895.tgz
+      '@openmoq/msf': file:vendor/openmoq/openmoq-msf-0.7.0-fcab895.tgz
+      '@openmoq/playback': file:vendor/openmoq/openmoq-playback-0.7.0-fcab895.tgz
+      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz
+      '@openmoq/webtransport': file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz
 
-  '@openmoq/transport@file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz': {}
+  '@openmoq/transport@file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz': {}
 
-  '@openmoq/webtransport@file:vendor/openmoq/openmoq-webtransport-0.7.0-9979b50.tgz':
+  '@openmoq/webtransport@file:vendor/openmoq/openmoq-webtransport-0.7.0-fcab895.tgz':
     dependencies:
-      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-9979b50.tgz
+      '@openmoq/transport': file:vendor/openmoq/openmoq-transport-0.7.0-fcab895.tgz
 
   '@opentelemetry/api-logs@0.214.0':
     dependencies:
@@ -16387,9 +16383,9 @@ snapshots:
     dependencies:
       '@svta/cml-utils': 1.5.0
 
-  '@svta/cml-error-codes@0.1.2(@svta/cml-utils@1.6.2)':
+  '@svta/cml-error-codes@0.1.2(@svta/cml-utils@1.9.0)':
     dependencies:
-      '@svta/cml-utils': 1.6.2
+      '@svta/cml-utils': 1.9.0
 
   '@svta/cml-id3@1.0.6(@svta/cml-utils@1.5.0)':
     dependencies:
@@ -16410,8 +16406,6 @@ snapshots:
       '@svta/cml-utils': 1.5.0
 
   '@svta/cml-utils@1.5.0': {}
-
-  '@svta/cml-utils@1.6.2': {}
 
   '@svta/cml-utils@1.9.0': {}
 
