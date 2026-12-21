@@ -27,6 +27,11 @@ export function ControlsRow({
         {seekForward}
         {live && <LiveButton />}
         {!audio && <VolumePopover />}
+        {live && !audio && (
+          <$.Controls.Group className={controlsStyles.dvrTime}>
+            <$.Time.Value className={timeStyles.currentValue} type="current" />
+          </$.Controls.Group>
+        )}
         {!live && (
           <$.Time.Group className={timeStyles.group}>
             <$.Time.Value className={timeStyles.toggle} type="current" toggle />
@@ -89,6 +94,11 @@ export function ControlsContent({
         <Box
           className={[controlsStyles.bottom, audio && audioControlsStyles.bottom, !audio && controlsStyles.videoBottom]}
         >
+          {live && !audio && (
+            <$.Controls.Group className={controlsStyles.dvrTimeline}>
+              <TimeSlider renderThumbnail={renderThumbnail} />
+            </$.Controls.Group>
+          )}
           {!live && <TimeSlider audio={audio} renderThumbnail={renderThumbnail} />}
           <ControlsRow
             audio={audio}

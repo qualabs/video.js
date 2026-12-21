@@ -86,9 +86,17 @@ describe('generated HTML package skins', () => {
       expect(tags).toContain('time-slider-chapters');
     }
 
-    if (['compat-live-video', 'compat-live-audio', 'scaffold-live-video', 'scaffold-live-audio'].includes(skin)) {
+    // Live video renders its timeline for DVR streams; the controls hide it otherwise.
+    if (skin.endsWith('live-video')) {
+      expect(tags).toEqual(expect.arrayContaining(['time-slider', 'time', 'controls-group']));
+    }
+
+    if (['compat-live-audio', 'scaffold-live-audio'].includes(skin)) {
       expect(tags).not.toContain('time-slider');
       expect(tags).not.toContain('time');
+    }
+
+    if (['compat-live-video', 'compat-live-audio', 'scaffold-live-video', 'scaffold-live-audio'].includes(skin)) {
       expect(tags).not.toContain('playback-rate-radio-group');
     }
 

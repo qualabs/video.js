@@ -81,6 +81,13 @@ export default styles({
         'media-before-start-fade:group-not-data-started/controls:opacity-0',
       ],
     },
+    // The live video timeline shows only on a DVR stream.
+    dvrTimeline: {
+      utilities: 'hidden w-full data-dvr:block',
+    },
+    dvrTime: {
+      utilities: 'hidden shrink-0 items-center px-1.5 tabular-nums data-dvr:flex',
+    },
     sliderRow: {
       utilities: 'w-full',
     },
