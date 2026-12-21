@@ -1588,6 +1588,38 @@ describe('OpenMoqAdapter', () => {
       expect(media.paused).toBe(true);
     });
 
+    it.each([false, true])(
+      'settles in place for a seek or a seek to live after a fatal error, keeping paused %s',
+      async (paused) => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubTimeline();
+        stubJump(emit);
+        await startPlaying(media, emit);
+        media.currentTime = 5;
+        emit('seeked', { currentTime: 5_000 });
+        await nextEvent(media, 'seeked');
+        failPlaya(emit);
+        // Playa seeks only while playing or paused, and rejects before announcing.
+        seek.mockRejectedValue(new Error('Cannot seek in state error; expected playing or paused'));
+
+        if (paused) media.pause();
+
+        const events = recordEvents(media, ['seeking', 'seeked', 'play', 'pause']);
+
+        media.currentTime = 8;
+        await nextEvent(media, 'seeked');
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+
+        expect(events).toEqual(['seeking', 'seeked', 'seeking', 'seeked']);
+        expect(media.paused).toBe(paused);
+        expect(media.seeking).toBe(false);
+      }
+    );
+
     it('seeks Playa to the target in ms within its media timeline', async () => {
       const emit = stubPlaya();
       const media = setup();
