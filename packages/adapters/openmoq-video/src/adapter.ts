@@ -50,6 +50,8 @@ const playaErrorCodeToMediaErrorCode: Record<number, number> = {
   [PlayerErrorCode.SELECTION_FAILED]: MediaError.MEDIA_ERR_CUSTOM,
 } satisfies Record<PlayerErrorCodeValue, number>;
 
+const NO_SUPPORTED_SOURCES = 'The element has no supported sources.';
+
 /**
  * Connection fields for one broadcast, passed to the Playa `Player` as-is.
  *
@@ -93,7 +95,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #source: OpenMoqSource | null = OpenMoqAdapterCore.defaultProps.source;
   #readyState: MediaReadyStateValue = MediaReadyState.HAVE_NOTHING;
   #playerState: PlayerState | null = null;
+  #paused = true;
   #error: MediaError | null = null;
+  #failedBeforeMetadata = false;
   #volume = 1;
   #muted = false;
   #catalogTrack: CatalogVideoTrack | undefined;
@@ -142,7 +146,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#generation++;
     this.#abortPlay();
     this.#release();
+    this.#paused = true;
     this.#error = null;
+    this.#failedBeforeMetadata = false;
     this.#video = null;
     this.#canvas = null;
   }
@@ -192,8 +198,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#reload();
   }
 
+  /** Unchanged by a fatal error, as on a media element. */
   get paused(): boolean {
-    return this.#player?.state !== 'playing';
+    return this.#paused;
   }
 
   get ended(): boolean {
@@ -261,6 +268,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     await abortable(this.#loading, signal);
     signal.throwIfAborted();
 
+    if (this.#error) return this.#playAfterError(this.#error, signal);
+
     const player = this.#player;
     if (player?.state !== 'loading' && player?.state !== 'paused') return;
 
@@ -271,7 +280,13 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#abortPlay('The play() request was interrupted by a call to pause().');
 
     // Playa throws when pausing from any state but `playing`.
-    if (this.#player?.state === 'playing') this.#player.pause();
+    if (this.#player?.state === 'playing') {
+      this.#player.pause();
+    } else if (!this.#paused) {
+      this.#paused = true;
+      this.dispatchEvent(new Event('timeupdate'));
+      this.dispatchEvent(new Event('pause'));
+    }
   }
 
   get volume(): number {
@@ -360,6 +375,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const generation = ++this.#generation;
 
     this.#abortPlay();
+    this.#paused = true;
     this.#loading = this.#rebuild(generation).catch((cause) => {
       // A load the adapter has already failed and released may still reject.
       if (generation !== this.#generation || (this.#error && !this.#player)) return;
@@ -379,6 +395,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#release();
     this.#error = null;
+    this.#failedBeforeMetadata = false;
 
     if (replaced) this.dispatchEvent(new Event('emptied'));
 
@@ -472,9 +489,27 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     queueMicrotask(() => this.dispatchEvent(new Event('seeked')));
   }
 
-  #abortPlay(message = 'The play() request was interrupted by a new load request.'): void {
-    this.#playAbort.abort(new DOMException(message, 'AbortError'));
+  #abortPlay(message = 'The play() request was interrupted by a new load request.', name = 'AbortError'): void {
+    this.#playAbort.abort(new DOMException(message, name));
     this.#playAbort = new AbortController();
+  }
+
+  // A media element's play steps after an error, without rebuilding the Player.
+  async #playAfterError(error: MediaError, signal: AbortSignal): Promise<void> {
+    if (this.#failedBeforeMetadata || error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      throw new DOMException(NO_SUPPORTED_SOURCES, 'NotSupportedError');
+    }
+
+    const canPlay = this.#readyState >= MediaReadyState.HAVE_FUTURE_DATA;
+
+    if (this.#paused) {
+      this.#paused = false;
+      this.dispatchEvent(new Event('play'));
+      this.dispatchEvent(new Event(canPlay ? 'playing' : 'waiting'));
+    }
+
+    // Pending until the next pause, load or detach rejects it.
+    if (!canPlay) await abortable(new Promise<never>(noop), signal);
   }
 
   #release(): void {
@@ -523,16 +558,23 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('targetlivewindowchange'));
   }
 
-  #fail(error: MediaError): void {
+  // Pending plays are rejected before `error`, so a play() from its listener is not.
+  #fail(error: MediaError, beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA): void {
     if (this.#error) return;
 
     this.#error = error;
+    this.#failedBeforeMetadata = beforeMetadata;
+
+    if (beforeMetadata) this.#abortPlay(NO_SUPPORTED_SOURCES, 'NotSupportedError');
+
     this.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
   }
 
   #failLoad(error: MediaError): void {
+    const beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA;
+
     this.#release();
-    this.#fail(error);
+    this.#fail(error, beforeMetadata);
   }
 
   // Playa draws LOC video only on a canvas. Audio-only LOC has no video level and needs none.
@@ -587,8 +629,6 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
   #onStateChange(state: PlayerState): void {
-    const previous = this.#playerState;
-
     this.#playerState = state;
 
     if (state !== 'playing' && state !== 'paused') this.#stopLiveProgress();
@@ -600,7 +640,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('progress'));
     this.dispatchEvent(new Event('timeupdate'));
 
-    if (previous === 'playing') this.dispatchEvent(new Event('pause'));
+    if (this.#paused) return;
+
+    this.#paused = true;
+    this.dispatchEvent(new Event('pause'));
   }
 
   // Only a fatal error stops playback; Playa keeps going after a recoverable one. A failed seek is followed by no
@@ -638,11 +681,14 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   #onPlay(): void {
+    if (!this.#paused) return;
+
     const stall = this.#stall;
 
     // Playa's CMAF time can be ahead of the stall by the time it resumes, with no new data, so only a later advance ends it.
     if (stall && !stall.onCanvas && this.#player) stall.currentTime = this.#player.currentTime;
 
+    this.#paused = false;
     this.dispatchEvent(new Event('play'));
 
     if (this.#readyState >= MediaReadyState.HAVE_FUTURE_DATA) this.#dispatchPlaying();
@@ -651,6 +697,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa emits no `timeupdate` with `pause`, which a media element fires just before it.
   #onPause(): void {
+    if (this.#paused) return;
+
+    this.#paused = true;
     this.dispatchEvent(new Event('timeupdate'));
     this.dispatchEvent(new Event('pause'));
     this.#startLiveProgress();
@@ -730,6 +779,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   // Playa reports its first rendered frame, which the MSE path presents before `play()`. Starting after it is announced
   // by `#onPlay`.
   #onPlaying(): void {
+    // Playa can still report frames and stalls after a fatal error.
+    if (this.#error) return;
+
     if (this.#stall) {
       this.#endStall();
       return;
@@ -748,7 +800,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Before the first frame the store already shows waiting from `play`, and while paused there is nothing to show.
   #onStall(player: Player): void {
-    if (this.#readyState < MediaReadyState.HAVE_FUTURE_DATA || this.paused) return;
+    if (this.#error || this.#readyState < MediaReadyState.HAVE_FUTURE_DATA || this.paused) return;
 
     const onCanvas = player.activeMediaType === 'canvas';
 
@@ -768,7 +820,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   #endStall(): void {
-    if (!this.#stall) return;
+    if (this.#error || !this.#stall) return;
 
     this.#stall = null;
     this.#readyState = MediaReadyState.HAVE_ENOUGH_DATA;

@@ -172,6 +172,7 @@ async function playThenPause(media: OpenMoqAdapter, emit: ReturnType<typeof stub
   vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
   state.mockReturnValue('paused');
   emit('statechange', { state: 'paused' });
@@ -190,6 +191,7 @@ async function startPlaying(
   vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
 
   return { state, currentTime };
@@ -213,6 +215,12 @@ function stubSeek(emit: ReturnType<typeof stubPlaya>) {
 
 function timeRanges(ranges: { length: number; start(index: number): number; end(index: number): number }) {
   return Array.from({ length: ranges.length }, (_, index) => [ranges.start(index), ranges.end(index)]);
+}
+
+function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST): void {
+  vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
+  emit('error', { severity: 'fatal', code, message: 'playa failure' });
+  emit('statechange', { state: 'error' });
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -617,10 +625,10 @@ describe('OpenMoqAdapter', () => {
       expect(player?.state).toBe('idle');
       expect(media.currentSrc).toBe(SOURCE.url);
       expect(media.target!.hidden).toBe(false);
-      await expect(media.play()).resolves.toBeUndefined();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
     });
 
-    it('fails a switch to LOC video without a canvas the same way', async () => {
+    it('fails a switch to LOC video without a canvas the same way, and leaves paused false', async () => {
       const emit = stubPlaya();
       const media = setup({ canvas: false });
       const onError = vi.fn();
@@ -629,7 +637,7 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
       media.addEventListener('error', onError);
-      await loadMetadata(media, emit);
+      await startPlaying(media, emit);
 
       expect(media.error).toBeNull();
 
@@ -639,6 +647,7 @@ describe('OpenMoqAdapter', () => {
       expect(onError).toHaveBeenCalledOnce();
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, fatal: true });
       expect(media.engine).toBeNull();
+      expect(media.paused).toBe(false);
     });
 
     it('keeps the fatal error Playa reported for the failed load', async () => {
@@ -650,8 +659,13 @@ describe('OpenMoqAdapter', () => {
       media.addEventListener('error', onError);
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
       emit('error', { severity: 'fatal', code: 1, message: 'Catalog subscription refused' });
       loads[0]!.reject(new Error('Catalog subscription refused'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
       await flush();
 
       expect(onError).toHaveBeenCalledOnce();
@@ -801,6 +815,7 @@ describe('OpenMoqAdapter', () => {
       });
       expect(loadstart).not.toHaveBeenCalled();
       expect(media.engine).toBeNull();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
     });
 
     it.each([
@@ -999,14 +1014,15 @@ describe('OpenMoqAdapter', () => {
     });
 
     it.each([
-      { from: 'playing', events: ['timeupdate', 'pause', 'ended'] },
-      { from: 'paused', events: ['timeupdate', 'ended'] },
-    ] as const)('has no live edge once Playa ends while $from', async ({ from, events: expected }) => {
+      { from: 'playing', event: 'play', events: ['timeupdate', 'pause', 'ended'] },
+      { from: 'paused', event: 'pause', events: ['timeupdate', 'ended'] },
+    ] as const)('has no live edge once Playa ends while $from', async ({ from, event, events: expected }) => {
       const emit = stubPlaya();
       const media = setup();
 
       await loadMetadata(media, emit);
       emit('statechange', { state: from });
+      emit(event, {});
 
       const events = recordEvents(media, ['timeupdate', 'pause', 'ended']);
 
@@ -1014,6 +1030,7 @@ describe('OpenMoqAdapter', () => {
       emit('ended', {});
 
       expect(events).toEqual(expected);
+      expect(media.paused).toBe(true);
       expect(liveValues(media)).toEqual({
         streamType: 'live',
         duration: Number.POSITIVE_INFINITY,
@@ -1207,12 +1224,14 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
 
       expect(media.liveEdgeStart).toBe(15.5);
 
       currentTime.mockReturnValue(13_000);
+      emit('pause', {});
       emit('play', {});
 
       expect(media.liveEdgeStart).toBe(15.5);
@@ -1227,8 +1246,10 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
+      emit('pause', {});
       emit('play', {});
       now.mockReturnValue(5_000);
 
@@ -1262,6 +1283,7 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
       media.load();
@@ -1565,6 +1587,37 @@ describe('OpenMoqAdapter', () => {
       expect(media.paused).toBe(true);
     });
 
+    it.each([false, true])(
+      'settles in place for a seek or a seek to live after a fatal error, keeping paused %s',
+      async (paused) => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubTimeline();
+        stubJump(emit);
+        await startPlaying(media, emit);
+        media.currentTime = 5;
+        emit('seeked', { currentTime: 5_000 });
+        await nextEvent(media, 'seeked');
+        failPlaya(emit);
+        seek.mockRejectedValue(new Error('Cannot seek in state error; expected playing or paused'));
+
+        if (paused) media.pause();
+
+        const events = recordEvents(media, ['seeking', 'seeked', 'play', 'pause']);
+
+        media.currentTime = 8;
+        await nextEvent(media, 'seeked');
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+
+        expect(events).toEqual(['seeking', 'seeked', 'seeking', 'seeked']);
+        expect(media.paused).toBe(paused);
+        expect(media.seeking).toBe(false);
+      }
+    );
+
     it('seeks Playa to the target in ms within its media timeline', async () => {
       const emit = stubPlaya();
       const media = setup();
@@ -1817,12 +1870,15 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.source = { ...SOURCE, url: OTHER_URL };
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       await expect(playing).rejects.toBeInstanceOf(DOMException);
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('does not start the new source until play is called again', async () => {
@@ -1880,6 +1936,51 @@ describe('OpenMoqAdapter', () => {
       expect(play).not.toHaveBeenCalled();
     });
 
+    it('rejects a pending play with NotSupportedError when the load fails, which reports a network error', async () => {
+      const loads = deferLoads();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_NETWORK);
+      expect(media.paused).toBe(true);
+    });
+
+    it('plays the reload an error listener starts when the load fails', async () => {
+      const loads = deferLoads();
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+      const media = setup();
+      let playing: Promise<void> | undefined;
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      media.addEventListener(
+        'error',
+        () => {
+          media.load();
+          playing = media.play();
+        },
+        { once: true }
+      );
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+      await nextEvent(media, 'loadstart');
+      loads[1]!.resolve();
+
+      await expect(playing).resolves.toBeUndefined();
+      expect(play).toHaveBeenCalledOnce();
+      expect(media.error).toBeNull();
+    });
+
     it('plays the source it was called for once it loads', async () => {
       const loads = deferLoads();
       const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
@@ -1919,6 +2020,7 @@ describe('OpenMoqAdapter', () => {
 
       await loadMetadata(media, emit);
       emit('statechange', { state: 'playing' });
+      emit('play', {});
 
       const events = recordEvents(media, ['timeupdate', 'pause']);
 
@@ -2017,6 +2119,7 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.pause();
@@ -2024,6 +2127,8 @@ describe('OpenMoqAdapter', () => {
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       expect(play).not.toHaveBeenCalled();
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('leaves a Player that is still loading alone', async () => {
@@ -2034,6 +2139,233 @@ describe('OpenMoqAdapter', () => {
 
       expect(() => media.pause()).not.toThrow();
       expect(media.engine?.state).toBe('loading');
+    });
+  });
+
+  describe('paused', () => {
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR],
+    ])('stays false through a fatal %s while playing, with no pause', async (_name, code) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      failPlaya(emit, code);
+
+      expect(media.error).not.toBeNull();
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
+    });
+
+    it('stays true through a fatal error while paused', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause', 'play']);
+
+      failPlaya(emit);
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a stall Playa reports after a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'waiting']);
+
+      emit('stall', STALL);
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a first frame Playa reports after a fatal error before it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      await loadMetadata(media, emit);
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['loadeddata', ...RECOVERY_EVENTS]);
+
+      emit('playing', {});
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_METADATA);
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
+    });
+
+    it('does not end a stall that began before a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const { currentTime } = await startPlaying(media, emit);
+
+      emit('stall', STALL);
+      failPlaya(emit);
+
+      const events = recordEvents(media, RECOVERY_EVENTS);
+
+      emit('unstall', STALL);
+      emit('playing', {});
+      currentTime.mockReturnValue(12_600);
+      emit('timeupdate', { currentTime: 12_600 });
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_CURRENT_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      { name: 'a new source', reload: (media: OpenMoqAdapter) => (media.source = { ...SOURCE, url: OTHER_URL }) },
+      { name: 'load()', reload: (media: OpenMoqAdapter) => media.load() },
+    ])('turns true without a pause on $name after a fatal error', async ({ reload }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['pause', 'emptied', 'loadstart']);
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+      reload(media);
+
+      expect(media.paused).toBe(true);
+      expect(media.error).toBeNull();
+
+      await nextEvent(media, 'loadstart');
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
+      await media.play();
+
+      expect(events).toEqual(['emptied', 'loadstart']);
+      expect(play).toHaveBeenCalledOnce();
+    });
+
+    it('turns true on detach while playing', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      media.detach();
+
+      expect(media.paused).toBe(true);
+    });
+
+    it('turns true with timeupdate then pause on pause() after a fatal error, without Playa', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const pause = vi.spyOn(Player.prototype, 'pause');
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual(['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(events).toEqual(['timeupdate', 'pause']);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('fires play then playing on play() after pause() after a fatal error, without Playa or a new Player', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const play = vi.spyOn(Player.prototype, 'play');
+
+      await startPlaying(media, emit, 'canvas');
+      failPlaya(emit);
+      media.pause();
+      now.mockReturnValue(4_000);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).resolves.toBeUndefined();
+
+      expect(events).toEqual(['play', 'playing']);
+      expect(media.paused).toBe(false);
+      expect(playerOptions).toHaveLength(1);
+      expect(play).not.toHaveBeenCalled();
+      expect(media.liveEdgeStart).toBe(15.5);
+    });
+
+    it('fires play then waiting on play() after a stall and a fatal error, pending until pause()', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      emit('stall', STALL);
+      failPlaya(emit);
+      media.pause();
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+      const playing = media.play();
+
+      playing.then(settled, settled);
+      await flush();
+
+      expect(events).toEqual(['play', 'waiting']);
+      expect(settled).not.toHaveBeenCalled();
+
+      media.pause();
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+    });
+
+    it.each([
+      { name: 'resolves with future data', stall: false, settles: true },
+      { name: 'stays pending after a stall', stall: true, settles: false },
+    ])('fires nothing on play() after a fatal error while playing, and $name', async ({ stall, settles }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      if (stall) emit('stall', STALL);
+
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+
+      media.play().then(settled, settled);
+      await flush();
+
+      expect(events).toEqual([]);
+      expect(settled).toHaveBeenCalledTimes(settles ? 1 : 0);
+    });
+
+    it('rejects play() with NotSupportedError after an unsupported codec, and stays false', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit, PlayerErrorCode.CODEC_UNSUPPORTED);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
     });
   });
 
@@ -2528,6 +2860,7 @@ describe('OpenMoqAdapter', () => {
       emit('stall', STALL);
       state.mockReturnValue('paused');
       emit('statechange', { state: 'paused' });
+      emit('pause', {});
 
       const events = recordEvents(media, RECOVERY_EVENTS);
 
