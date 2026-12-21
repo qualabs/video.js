@@ -560,15 +560,16 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   // As natively, a failure before metadata rejects pending plays with `NotSupportedError`, though the reported code
-  // still tells a network failure apart.
+  // still tells a network failure apart. They are rejected before `error`, so a play from its listener is not.
   #fail(error: MediaError, beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA): void {
     if (this.#error) return;
 
     this.#error = error;
     this.#failedBeforeMetadata = beforeMetadata;
-    this.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
 
     if (beforeMetadata) this.#abortPlay(NO_SUPPORTED_SOURCES, 'NotSupportedError');
+
+    this.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
   }
 
   #failLoad(error: MediaError): void {

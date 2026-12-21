@@ -1923,6 +1923,34 @@ describe('OpenMoqAdapter', () => {
       expect(media.paused).toBe(true);
     });
 
+    it('plays the reload an error listener starts when the load fails', async () => {
+      const loads = deferLoads();
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+      const media = setup();
+      let playing: Promise<void> | undefined;
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      media.addEventListener(
+        'error',
+        () => {
+          media.load();
+          playing = media.play();
+        },
+        { once: true }
+      );
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+      await nextEvent(media, 'loadstart');
+      loads[1]!.resolve();
+
+      await expect(playing).resolves.toBeUndefined();
+      expect(play).toHaveBeenCalledOnce();
+      expect(media.error).toBeNull();
+    });
+
     it('plays the source it was called for once it loads', async () => {
       const loads = deferLoads();
       const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
