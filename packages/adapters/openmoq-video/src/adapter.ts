@@ -331,18 +331,21 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     return (time ?? 0) / 1000;
   }
-  // A seek to the end of `seekable` goes back to live; with a media timeline any other seeks within it. One that does
-  // not move settles where it is, and is still announced so callers awaiting `seeked` resume. Playa jumps to live only
-  // while playing, and resumes at live itself.
+  // A seek to the end of `seekable` goes back to live; with a media timeline any other seeks within it, clamped to its
+  // start, so any seek in an empty one goes back to live. One that does not move settles where it is, and is still
+  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing; after a pause LOC resumes
+  // at live and CMAF where it paused.
   set currentTime(value: number) {
     const player = this.#player;
 
-    if (player && this.#dvr && value < this.#seekableEnd) {
-      this.#seek(player, Math.max(value, this.seekable.start(0)) * 1000);
+    const target = this.#dvr ? Math.max(value, this.seekable.start(0)) : value;
+
+    if (player && this.#dvr && target < this.#seekableEnd) {
+      this.#seek(player, target * 1000);
       return;
     }
 
-    if (player && value >= this.#seekableEnd && this.#goLive(player)) return;
+    if (player && target >= this.#seekableEnd && this.#goLive(player)) return;
 
     this.#settleInPlace();
   }
@@ -674,8 +677,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#dispatchTargetLiveWindowChange(targetLiveWindow);
   }
 
+  // A window opens only with a start. Playa can lose the start while it still covers the timeline (with an
+  // `accessibleWindowTime`, the start slides on wall time while paused), so an open window then stays open and empty.
   #hasLiveWindow(player: Player): boolean {
-    return player.seekable && !isUndefined(player.seekableStart) && !isUndefined(player.duration);
+    if (!player.seekable || isUndefined(player.duration)) return false;
+
+    return this.#dvr || !isUndefined(player.seekableStart);
   }
 
   #stopLiveProgress(): void {

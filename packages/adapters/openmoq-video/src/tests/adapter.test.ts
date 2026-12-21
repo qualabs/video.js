@@ -1114,6 +1114,30 @@ describe('OpenMoqAdapter', () => {
       expect(media.liveEdgeStart).toBe(15.5);
       expect(events).toEqual(['targetlivewindowchange', 'targetlivewindowchange']);
     });
+    it('stays Infinity, with an empty window at the newest entry, when Playa loses the start of a timeline it covers', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const { seekableStart } = stubTimeline();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['targetlivewindowchange']);
+
+      seekableStart.mockReturnValue(undefined);
+      vi.advanceTimersByTime(30_000);
+
+      expect(media.targetLiveWindow).toBe(Number.POSITIVE_INFINITY);
+      expect(timeRanges(media.seekable)).toEqual([[12.5, 12.5]]);
+      expect(media.liveEdgeStart).toBe(12.5);
+      expect(events).toEqual([]);
+
+      seekableStart.mockReturnValue(4_500);
+      vi.advanceTimersByTime(1_000);
+
+      expect(timeRanges(media.seekable)).toEqual([[4.5, 12.5]]);
+    });
   });
 
   describe('streamType', () => {
@@ -1624,6 +1648,22 @@ describe('OpenMoqAdapter', () => {
       media.currentTime = media.seekable.end(0);
 
       expect(seek).toHaveBeenLastCalledWith(12_500);
+    });
+
+    it('jumps to live for any seek while the media timeline has lost its start', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const jump = stubJump(emit);
+      const { seekableStart } = stubTimeline();
+
+      await startPlaying(media, emit);
+      seekableStart.mockReturnValue(undefined);
+      emit('durationchange', { duration: 12_500 });
+      media.currentTime = 5;
+
+      expect(jump).toHaveBeenCalledOnce();
+      expect(seek).not.toHaveBeenCalled();
     });
 
     it('settles in place for a seek to the end of a media timeline that Playa refuses before any seek', async () => {
