@@ -567,9 +567,10 @@ async function selectView(engine: Player, id: string, signal: AbortSignal) {
   }
 }
 
-// PoC only. Playa refuses a switch to another alternate set without a map from the target's media time to the playing
-// reference (MSF does not align render groups). Assumes every track of the broadcast shares one media clock, as the
-// node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for an unchanged output.
+// Playa refuses a switch to another alternate set without a map from the target's media time to the playing reference
+// (MSF does not align render groups), and only the caller can give one. The map assumes every track of the broadcast
+// shares one media clock, as the node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for
+// an unchanged output.
 async function sameClockMap(engine: Player, withAudio: boolean, signal: AbortSignal): Promise<MediaSelectionOptions> {
   signal.throwIfAborted();
 

@@ -74,6 +74,11 @@ Its exports are internal and may change without a major release.
   `seeking` and one `seeked` and no error.
 - A LOC stream that plays live (before any seek) resumes at the live edge after a pause, skipping what was published
   while paused. After a seek, LOC resumes where it paused, like CMAF.
+- A video track (a Playa view) of another program (an MSF render group) is reached in two steps: Playa switches views
+  only within the playing program, so the picture first shows that program's default view until the second step lands.
+- Switching video tracks assumes every track of the broadcast runs on one media clock. Playa needs a map from the new
+  track's time to the playing one, and the adapter maps them one to one, so tracks on different clocks would jump in
+  time on a switch.
 
 ## License
 
