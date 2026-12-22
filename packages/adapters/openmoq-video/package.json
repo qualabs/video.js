@@ -40,7 +40,7 @@
     "clean": "rimraf --glob dist types '*.tsbuildinfo'"
   },
   "dependencies": {
-    "@openmoq/playa": "file:../../../vendor/openmoq/openmoq-playa-0.7.0-fcab895.tgz",
+    "@openmoq/playa": "file:../../../vendor/openmoq/openmoq-playa-0.7.0-6971b04.tgz",
     "@videojs/media": "workspace:*",
     "@videojs/utils": "workspace:*"
   },
