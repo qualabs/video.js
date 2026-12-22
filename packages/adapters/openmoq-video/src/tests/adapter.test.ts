@@ -1131,7 +1131,7 @@ describe('OpenMoqAdapter', () => {
       expect(media.liveEdgeStart).toBe(15.5);
       expect(events).toEqual(['targetlivewindowchange', 'targetlivewindowchange']);
     });
-    it('stays Infinity, with an empty window at the newest entry, when Playa loses the start of a timeline it covers', async () => {
+    it('stays Infinity, with an empty window at the newest entry, when the start passes a timeline that stops arriving', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
 
       const emit = stubPlaya();
@@ -1310,18 +1310,19 @@ describe('OpenMoqAdapter', () => {
       expect(media.liveEdgeStart).toBe(13.5);
     });
 
-    it("stays at Playa's newest timeline entry while paused, which Playa stops moving, with the end of seekable", async () => {
+    it("follows Playa's newest timeline entry while paused, with the end of seekable", async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
 
       const emit = stubPlaya();
       const media = setup();
+      const { duration } = stubTimeline();
 
-      stubTimeline();
       await playThenPause(media, emit);
-      vi.advanceTimersByTime(60_000);
+      duration.mockReturnValue(72_500);
+      vi.advanceTimersByTime(1_000);
 
-      expect(media.liveEdgeStart).toBe(12.5);
-      expect(timeRanges(media.seekable)).toEqual([[2.5, 12.5]]);
+      expect(media.liveEdgeStart).toBe(72.5);
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 72.5]]);
     });
   });
 
@@ -1778,14 +1779,14 @@ describe('OpenMoqAdapter', () => {
       expect(seek).toHaveBeenLastCalledWith(13_000);
     });
 
-    it("returns to Playa's newest entry as it was at the pause for a seek to live while paused", async () => {
+    it("seeks to Playa's current newest entry for a seek to live while paused", async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
 
       const emit = stubPlaya();
       const media = setup();
       const seek = stubSeek(emit);
+      const { duration } = stubTimeline();
 
-      stubTimeline();
       stubJump(emit, { jumps: false });
 
       const { state } = await startPlaying(media, emit);
@@ -1795,10 +1796,11 @@ describe('OpenMoqAdapter', () => {
       state.mockReturnValue('paused');
       emit('statechange', { state: 'paused' });
       emit('pause', {});
-      vi.advanceTimersByTime(30_000);
+      duration.mockReturnValue(42_500);
+      vi.advanceTimersByTime(1_000);
       media.currentTime = media.seekable.end(0);
 
-      expect(seek).toHaveBeenLastCalledWith(12_500);
+      expect(seek).toHaveBeenLastCalledWith(42_500);
     });
 
     it('jumps to live for any seek while the media timeline has lost its start', async () => {
