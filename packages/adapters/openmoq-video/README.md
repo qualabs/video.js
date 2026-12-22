@@ -65,13 +65,17 @@ Its exports are internal and may change without a major release.
 ## Known limitations
 
 - Playa jumps to live only while playing, so before any seek a seek to live while paused settles where it is, with one
-  `seeking` and one `seeked` and no error. After a seek it lands on the current edge and stays paused.
+  `seeking` and one `seeked` and no error, and takes effect on play, which resumes at live. After a seek, including the
+  one that resumes a pause (below), it lands on the current edge and stays paused.
 - With an MSF `accessibleWindowTime`, the start of `seekable` slides on wall time, so it can reach the end if the media
   timeline stops arriving (for example, from a stalled publisher). The window then stays open but empty, and a seek in
   it is a seek to live: Playa jumps to live while playing before any seek, and otherwise the seek settles where it is,
   with one `seeking` and one `seeked` and no error.
-- A LOC stream that plays live (before any seek) resumes at the live edge after a pause, skipping what was published
-  while paused. After a seek, LOC resumes where it paused, like CMAF.
+- Without a media timeline, Playa resumes a pause at live, skipping what was published while paused. With one, playback
+  resumes where it paused: until the first seek, `play()` seeks there, or to the newest entry if Playa can no longer
+  fetch that point (for example, once the relay has dropped it). From the first seek, this one included, until the next
+  load, Playa no longer follows live on its own: it does not catch up or jump to live when playback falls behind, and
+  resumes each pause where it paused. A seek to live still reaches the edge by seeking to the newest entry.
 - A video track (a Playa view) of another program (an MSF render group) is reached in two steps: Playa switches views
   only within the playing program, so the picture first shows that program's default view until the second step lands.
 - Switching video tracks assumes every track of the broadcast runs on one media clock. Playa needs a map from the new

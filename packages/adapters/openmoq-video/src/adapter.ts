@@ -109,6 +109,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #seekableEnd = Number.NaN;
   #dvr = false;
   #hasSeeked = false;
+  #resumingInPlace = false;
+  #liveOnPlay = false;
   #liveProgressInterval: ReturnType<typeof setInterval> | null = null;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
@@ -287,6 +289,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const player = this.#player;
     if (player?.state !== 'loading' && player?.state !== 'paused') return;
 
+    const liveOnPlay = this.#liveOnPlay;
+
+    this.#liveOnPlay = false;
+
+    if (player.state === 'paused' && this.#dvr && !this.#hasSeeked && !liveOnPlay) this.#resumeInPlace(player);
+
     player.play();
   }
 
@@ -362,10 +370,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
   // A seek to the end of `seekable` goes back to live; with a media timeline any other seeks within it, clamped to its
   // start, so a seek in an empty one is a seek to live. One that does not move settles where it is, and is still
-  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing. After a pause, LOC that
-  // plays live resumes at live; CMAF, and LOC after a seek, resume where they paused.
+  // announced so callers awaiting `seeked` resume. Playa jumps to live only while playing, so a seek to live while
+  // paused that settles takes effect on play.
   set currentTime(value: number) {
     const player = this.#player;
+
+    this.#liveOnPlay = false;
 
     const target = this.#dvr ? Math.max(value, this.seekable.start(0)) : value;
 
@@ -374,7 +384,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       return;
     }
 
-    if (player && target >= this.#seekableEnd && this.#goLive(player)) return;
+    if (player && target >= this.#seekableEnd) {
+      if (this.#goLive(player)) return;
+
+      this.#liveOnPlay = this.paused;
+    }
 
     this.#settleInPlace();
   }
@@ -479,8 +493,30 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     if (!this.#dvr || !this.#hasSeeked) return false;
 
-    this.#seek(player, player.duration ?? this.#seekableEnd * 1000);
+    this.#seekToNewestEntry(player);
     return true;
+  }
+
+  #seekToNewestEntry(player: Player): void {
+    this.#seek(player, player.duration ?? this.#seekableEnd * 1000);
+  }
+
+  // Until it has seeked, Playa resumes a pause at live, as what was published while paused never reached it; a seek
+  // fetches it.
+  #resumeInPlace(player: Player): void {
+    const pausedAt = player.currentTime;
+
+    this.#seek(player, Math.max(pausedAt, player.seekableStart ?? pausedAt));
+    this.#resumingInPlace = true;
+  }
+
+  // A resume Playa cannot fetch, as once the relay has dropped where it paused, goes to the newest entry instead. That
+  // seek is not a resume, so its own failure ends there.
+  #resumeAtNewestEntry(player: Player): void {
+    this.#resumingInPlace = false;
+    queueMicrotask(() => {
+      if (player === this.#player) this.#seekToNewestEntry(player);
+    });
   }
 
   // Playa usually announces no seek it refuses, so a refused one settles in place, or leaves a pending seek to land;
@@ -488,6 +524,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #seek(player: Player, timeMs: number): void {
     const announcements = this.#seekAnnouncements;
 
+    this.#resumingInPlace = false;
     player.seek(timeMs).then(
       () => {
         if (player === this.#player) this.#hasSeeked = true;
@@ -549,6 +586,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#seekableEnd = Number.NaN;
     this.#dvr = false;
     this.#hasSeeked = false;
+    this.#resumingInPlace = false;
+    this.#liveOnPlay = false;
     this.#stopLiveProgress();
 
     if (player) this.#teardown = player.destroy().catch(noop);
@@ -677,7 +716,13 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   // `seeked`: playback stays where it was, or Playa takes it back to live.
   #onError(player: Player, severity: 'fatal' | 'recoverable', code: number, message: string): void {
     if (severity !== 'fatal') {
-      if (code === PlayerErrorCode.SEEK_FAILED && this.#seeking) this.#onSeekFailed(player);
+      if (code !== PlayerErrorCode.SEEK_FAILED || !this.#seeking) return;
+
+      const resumingInPlace = this.#resumingInPlace;
+
+      this.#onSeekFailed(player);
+
+      if (resumingInPlace) this.#resumeAtNewestEntry(player);
 
       return;
     }
@@ -788,6 +833,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       if (!this.#seeking) return;
 
       this.#seeking = false;
+      this.#resumingInPlace = false;
       this.dispatchEvent(new Event('seeked'));
     });
   }
