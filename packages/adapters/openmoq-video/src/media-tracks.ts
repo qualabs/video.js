@@ -359,6 +359,9 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
     // Playa swaps its audio tracks on catalog updates and selection changes without an event, so they are re-read first.
     #onAudioChange(engine: Player) {
+      // The reference follows the adopted audio, which Playa observes only from a read made after the adoption.
+      void engine.mediaTimelineReference;
+
       this.#requestedAudio = undefined;
       this.#mirrorAudioTracks(engine);
     }

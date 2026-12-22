@@ -1175,6 +1175,41 @@ describe('OpenMoqMediaTracksMixin', () => {
       expect(warn).toHaveBeenCalledExactlyOnceWith('[openmoq-video] Failed to switch the video track.', cause);
     });
 
+    it('reads the timeline reference again when Playa adopts the audio, so a pick of another program while paused is sent', async () => {
+      useFakeTimers();
+
+      const media = new OpenMoqMediaTracks();
+      const player = load(media);
+      const reference = player.mediaTimelineReference;
+      const armed = new Set<string>();
+      const observed = new Set<string>();
+
+      // Playa's reference follows the adopted audio, else the video. A read arms that output, observed only while playing.
+      Object.defineProperty(player, 'mediaTimelineReference', {
+        get: () => {
+          const output = player.currentAudioTrack >= 0 ? 'audio' : 'video';
+
+          armed.add(output);
+          return observed.has(output) ? reference : null;
+        },
+      });
+      player.programs = PROGRAMS;
+      player.adoptView('booth');
+      loadAudioTracks(media, player);
+      player.adoptAudio(AUDIO_TRACKS[0]!.id);
+      media.dispatchEvent(new Event('loadeddata'));
+
+      for (const output of armed) observed.add(output);
+
+      media.videoTracks.getTrackById('main')!.selected = true;
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+        'rg2',
+        expect.objectContaining({ timeline: expect.objectContaining({ referenceToken: reference.token }) })
+      );
+    });
+
     describe('when the viewer picks again during a switch', () => {
       function pick(media: InstanceType<typeof OpenMoqMediaTracks>, id: string): Promise<void> {
         media.videoTracks.getTrackById(id)!.selected = true;
