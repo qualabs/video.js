@@ -454,8 +454,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // Playa refuses to jump to live once it has seeked, so a seek to its newest entry takes the viewer back instead.
   // Before any seek a refusal means there is nothing newer or Playa is not playing, and seeking would end the jump for
-  // the session. While paused that entry is the one Playa froze at the pause, and outside an `accessibleWindowTime`
-  // Playa rejects the seek before announcing it, so it settles in place.
+  // the session. While paused that entry still follows the live edge, since Playa keeps its media timeline forwarded.
+  // An `accessibleWindowTime` window empties if the timeline stops arriving, and Playa then rejects the seek before
+  // announcing it, so it settles in place.
   #goLive(player: Player): boolean {
     if (player.jumpToLive()) return true;
 
@@ -728,7 +729,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   // A window opens only with a start. Playa can lose the start while it still covers the timeline (with an
-  // `accessibleWindowTime`, the start slides on wall time while paused), so an open window then stays open and empty.
+  // `accessibleWindowTime`, the start slides on wall time, and passes the newest entry when the timeline stops
+  // arriving), so an open window then stays open and empty.
   #hasLiveWindow(player: Player): boolean {
     if (!player.seekable || isUndefined(player.duration)) return false;
 

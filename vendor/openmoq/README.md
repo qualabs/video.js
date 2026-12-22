@@ -2,7 +2,7 @@
 
 Tarballs of the `@openmoq/*` packages that `@openmoq/playa` needs at runtime, packed from
 [openmoq/moq-playa](https://github.com/openmoq/moq-playa) `main` at
-`fcab895e555e9d76a15896f4dde428086d8dcb10` (2026-12-20). Their `package.json` still says `0.7.0`; the file names carry
+`6971b04bcea620852e61e08460fd136dc6f95146` (2026-12-21). Their `package.json` still says `0.7.0`; the file names carry
 the commit.
 
 - `@openmoq/playa`, `player`, `browser`, `msf`, `webtransport`, `transport`, `loc`, `locmaf`, `playback`
