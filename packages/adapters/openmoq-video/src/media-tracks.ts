@@ -7,7 +7,7 @@ import type {
   VideoRenditionLike,
   VideoTrackLike,
 } from '@videojs/media';
-import { anyAbortSignal } from '@videojs/utils/events';
+import { anyAbortSignal, onEvent } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
 import { sleep } from '@videojs/utils/time';
 import type { Constructor } from '@videojs/utils/types';
@@ -52,6 +52,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
     #viewsKey = '';
     // The latest view pick, until Playa adopts it or refuses it for good. Each pick aborts the one before.
     #switch: VideoTrackSwitch | null = null;
+    // Playa cannot place a switched view before its first media is presented.
+    #firstFrame = false;
     // The level identity last sent to Playa, or undefined for auto.
     #requested: string | undefined;
     // The audio track id sent to Playa that it has not yet adopted or failed.
@@ -62,7 +64,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
       this.addEventListener('loadstart', this.#onLoadStart);
       this.addEventListener('loadedmetadata', this.#onLoadedMetadata);
-      this.addEventListener('loadeddata', this.#seedActiveRendition);
+      this.addEventListener('loadeddata', this.#onLoadedData);
       this.addEventListener('emptied', this.#reset);
       // Every error the adapter reports is fatal; a Player released by a failed load can still announce its levels.
       this.addEventListener('error', this.#reset);
@@ -80,7 +82,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
     destroy() {
       this.removeEventListener('loadstart', this.#onLoadStart);
       this.removeEventListener('loadedmetadata', this.#onLoadedMetadata);
-      this.removeEventListener('loadeddata', this.#seedActiveRendition);
+      this.removeEventListener('loadeddata', this.#onLoadedData);
       this.removeEventListener('emptied', this.#reset);
       this.removeEventListener('error', this.#reset);
       this.videoRenditions.removeEventListener('change', this.#switchRendition);
@@ -117,6 +119,9 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
     #onLoadedMetadata = () => {
       const { engine } = this;
       if (!engine) return;
+
+      // Playa starts observing the reference on its first read, so the first switch does not wait for it.
+      void engine.mediaTimelineReference;
 
       this.#mirrorViews(engine);
       this.#mirrorLevels(engine.levels);
@@ -174,8 +179,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
     #switchVideoTrack = () => {
       const { engine } = this;
       const videoTrack = this.videoTracks[this.videoTracks.selectedIndex];
-      // Before Playa adopts a view, the selection is the adapter's own default.
-      if (!engine?.currentView || !videoTrack?.id) return;
+      if (!engine || !videoTrack?.id) return;
 
       this.#videoTrack = videoTrack;
 
@@ -205,8 +209,12 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
     // Decided against where Playa is once the previous pick settles, which may be the target already.
     async #runSwitch(engine: Player, videoSwitch: VideoTrackSwitch) {
+      const { signal } = videoSwitch.abort;
+
       try {
-        await selectViewWithRetry(engine, videoSwitch.target, videoSwitch.abort.signal);
+        if (!this.#firstFrame) await onEvent(this, 'loadeddata', { signal });
+
+        await selectViewWithRetry(engine, videoSwitch.target, signal);
       } catch (cause) {
         if (videoSwitch !== this.#switch) return;
 
@@ -278,6 +286,11 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
       return videoTrack;
     }
+
+    #onLoadedData = () => {
+      this.#firstFrame = true;
+      this.#seedActiveRendition();
+    };
 
     // Playa adopts its first level without an event, so it is read back at the first frame.
     #seedActiveRendition = () => {
@@ -431,6 +444,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       this.#viewsKey = '';
       this.#switch?.abort.abort();
       this.#switch = null;
+      this.#firstFrame = false;
       this.#requested = undefined;
       this.#requestedAudio = undefined;
       this.#removeVideoTracks();
@@ -556,11 +570,7 @@ async function selectView(engine: Player, id: string, signal: AbortSignal) {
 // PoC only. Playa refuses a switch to another alternate set without a map from the target's media time to the playing
 // reference (MSF does not align render groups). Assumes every track of the broadcast shares one media clock, as the
 // node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for an unchanged output.
-async function sameClockMap(
-  engine: Player,
-  withAudio: boolean,
-  signal: AbortSignal
-): Promise<MediaSelectionOptions | undefined> {
+async function sameClockMap(engine: Player, withAudio: boolean, signal: AbortSignal): Promise<MediaSelectionOptions> {
   signal.throwIfAborted();
 
   // The first read arms the observation, so it may be null for a moment.
@@ -571,7 +581,7 @@ async function sameClockMap(
     reference = engine.mediaTimelineReference;
   }
 
-  if (!reference) return undefined;
+  if (!reference) throw new Error('Media timeline reference is stale or unavailable');
 
   const anchor = { sourceTimeUs: reference.observedSourceTimeUs, referenceTimeUs: reference.observedSourceTimeUs };
 

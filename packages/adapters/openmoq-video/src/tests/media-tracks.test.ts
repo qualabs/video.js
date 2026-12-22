@@ -1096,6 +1096,7 @@ describe('OpenMoqMediaTracksMixin', () => {
 
       player.programs = PROGRAMS;
       player.adoptView('booth');
+      media.dispatchEvent(new Event('loadeddata'));
 
       return { media, player };
     }
@@ -1287,6 +1288,138 @@ describe('OpenMoqMediaTracksMixin', () => {
       });
     });
 
+    describe('before the first frame', () => {
+      function setupBeforeFirstFrame() {
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        onTestFinished(() => warn.mockRestore());
+        player.programs = PROGRAMS;
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadedmetadata'));
+
+        return { media, player, warn };
+      }
+
+      it('holds a pick until the first frame, then sends it with a timeline map', async () => {
+        const { media, player } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+          'rg2',
+          expect.objectContaining({ timeline: expect.objectContaining({ kind: 'reference-map' }) })
+        );
+        expect(player.currentView).toBe('main');
+      });
+
+      it('sends only the latest of the picks made before the first frame', async () => {
+        const { media, player } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+      });
+
+      it('holds a pick made before Playa adopts a view', async () => {
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+
+        player.programs = PROGRAMS;
+        media.dispatchEvent(new Event('loadedmetadata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.currentView).toBe('main');
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+      });
+
+      it('drops a held pick on emptied, without a warning', async () => {
+        const { media, player, warn } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.dispatchEvent(new Event('emptied'));
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('reads the timeline reference at loadedmetadata, so the first switch does not wait for it', async () => {
+        useFakeTimers();
+
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+        const reference = player.mediaTimelineReference;
+        let observed = false;
+
+        // Playa's first read arms the observation and returns null; the reference follows on a later read.
+        Object.defineProperty(player, 'mediaTimelineReference', {
+          get: () => {
+            if (observed) return reference;
+
+            queueMicrotask(() => {
+              observed = true;
+            });
+            return null;
+          },
+        });
+        player.programs = PROGRAMS;
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadedmetadata'));
+        media.dispatchEvent(new Event('loadeddata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectProgram).toHaveBeenCalledOnce();
+      });
+
+      it('retries a switch while there is no timeline reference, instead of sending it without a map', async () => {
+        useFakeTimers();
+
+        const { media, player } = setupBeforeFirstFrame();
+        const reference = player.mediaTimelineReference;
+
+        Object.assign(player, { mediaTimelineReference: null });
+        media.dispatchEvent(new Event('loadeddata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(2_000);
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+
+        Object.assign(player, { mediaTimelineReference: reference });
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+          'rg2',
+          expect.objectContaining({ timeline: expect.objectContaining({ referenceToken: reference.token }) })
+        );
+      });
+    });
+
     describe('quality across a switch', () => {
       function pinRendition(media: InstanceType<typeof OpenMoqMediaTracks>, index: number): Promise<void> {
         media.videoRenditions.selectedIndex = index;
@@ -1445,6 +1578,18 @@ describe('OpenMoqMediaTracksMixin', () => {
         await vi.advanceTimersByTimeAsync(5_000);
 
         expect(player.selectProgram).toHaveBeenCalledTimes(6);
+        expect(warn).toHaveBeenCalledOnce();
+        expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
+      });
+
+      it('re-selects the playing view once the 5 s budget runs out, before the retries do', async () => {
+        const { media, player, warn } = setupRefused();
+
+        Object.assign(player, { mediaTimelineReference: null });
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(6_300);
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledOnce();
         expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
       });
