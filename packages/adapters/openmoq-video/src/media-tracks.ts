@@ -7,7 +7,9 @@ import type {
   VideoRenditionLike,
   VideoTrackLike,
 } from '@videojs/media';
+import { anyAbortSignal } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
+import { sleep } from '@videojs/utils/time';
 import type { Constructor } from '@videojs/utils/types';
 
 type OpenMoqEngineHost = EventTarget & {
@@ -20,6 +22,15 @@ type MediaTracksHost = OpenMoqEngineHost &
   MediaVideoTrackCapability &
   MediaAudioTrackCapability &
   MediaVideoRenditionCapability;
+
+interface VideoTrackSwitch {
+  target: string;
+  abort: AbortController;
+  settled: Promise<void>;
+}
+
+const RETRY_DELAYS_MS = [100, 200, 400, 800, 1_600];
+const RETRY_BUDGET_MS = 5_000;
 
 /**
  * Mirrors each Playa view (a render group × video alternate group, across all programs) into one video track whose
@@ -35,8 +46,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
     #videoTrack: VideoTrackLike | null = null;
     // Signature of the views the video tracks were built from.
     #viewsKey = '';
-    // The view id sent to Playa that it has not yet adopted or failed.
-    #requestedView: string | undefined;
+    // The latest view pick, until Playa adopts it or refuses it for good. Each pick aborts the one before.
+    #switch: VideoTrackSwitch | null = null;
     // The level identity last sent to Playa, or undefined for auto.
     #requested: string | undefined;
     // The audio track id sent to Playa that it has not yet adopted or failed.
@@ -110,8 +121,6 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
     // Programs and views carry no list event, so they are re-read on every adoption.
     #onSelectionAdopted(engine: Player) {
-      if (this.#requestedView === engine.currentView) this.#requestedView = undefined;
-
       this.#mirrorViews(engine);
       this.#mirrorLevels(engine.levels);
       this.#mirrorAudioTracks(engine);
@@ -123,7 +132,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       if (!entries.length) return;
 
       const key = JSON.stringify(entries.map(({ view, label }) => [view.id, label, view.levels.map(levelIdentity)]));
-      const wanted = this.#requestedView ?? engine.currentView;
+      const wanted = this.#switch?.target ?? engine.currentView;
       const selectedId = entries.find(({ view }) => view.id === wanted)?.view.id ?? entries[0]!.view.id;
 
       if (key !== this.#viewsKey) {
@@ -164,23 +173,42 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
       this.#videoTrack = videoTrack;
 
-      const requested = videoTrack.id;
-      if (requested === (this.#requestedView ?? engine.currentView)) return;
+      const target = videoTrack.id;
+      const previous = this.#switch;
+      if (target === (previous?.target ?? engine.currentView)) return;
+
+      // Playa refuses a selection while another runs, so the previous pick is cancelled and this one waits for it.
+      previous?.abort.abort();
 
       // A pin belongs to the previous view's ladder, so the new view starts on auto.
       this.#requested = undefined;
-      this.#requestedView = requested;
       this.videoRenditions.selectedIndex = -1;
 
-      selectView(engine, requested).catch((cause) => {
-        if (__DEV__) console.warn('[openmoq-video] Failed to switch the video track.', cause);
+      const videoSwitch: VideoTrackSwitch = {
+        target,
+        abort: new AbortController(),
+        settled: (previous?.settled ?? Promise.resolve()).then(() => this.#runSwitch(engine, videoSwitch)),
+      };
 
-        if (engine !== this.engine || requested !== this.#requestedView) return;
-
-        this.#requestedView = undefined;
-        this.#mirrorViews(engine);
-      });
+      this.#switch = videoSwitch;
     };
+
+    // Decided against where Playa is once the previous pick settles, which may be the target already.
+    async #runSwitch(engine: Player, videoSwitch: VideoTrackSwitch) {
+      try {
+        await selectViewWithRetry(engine, videoSwitch.target, videoSwitch.abort.signal);
+      } catch (cause) {
+        if (videoSwitch !== this.#switch) return;
+
+        if (__DEV__) console.warn('[openmoq-video] Failed to switch the video track.', cause);
+      }
+
+      if (videoSwitch !== this.#switch) return;
+
+      this.#switch = null;
+      this.#mirrorViews(engine);
+      this.#mirrorLevels(engine.levels);
+    }
 
     // The list keeps only insertion order, so renditions are re-added from the first mismatch on, keeping `selected` by
     // identity.
@@ -188,7 +216,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       if (!this.#videoTrack && !levels.length) return;
 
       // While a view switch is pending, Playa's levels are still the previous view's.
-      if (this.#requestedView && this.#requestedView !== this.engine?.currentView) return;
+      if (this.#switch && this.#switch.target !== this.engine?.currentView) return;
 
       const videoTrack = (this.#videoTrack ??= this.#addMainTrack());
       const renditions = [...this.videoRenditions];
@@ -365,7 +393,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       this.#unsubscribes = [];
       this.#videoTrack = null;
       this.#viewsKey = '';
-      this.#requestedView = undefined;
+      this.#switch?.abort.abort();
+      this.#switch = null;
       this.#requested = undefined;
       this.#requestedAudio = undefined;
       this.#removeVideoTracks();
@@ -431,25 +460,78 @@ function levelsSummary(levels: readonly Level[]): string {
   return [...new Set(levels.map((level) => level.label))].join(' / ');
 }
 
+// Retries what Playa refuses only while something else settles: an operation in flight, including the undo of a
+// cancelled retype, which ends without an event, or a timeline reference that moved during preparation.
+async function selectViewWithRetry(engine: Player, id: string, signal: AbortSignal) {
+  const deadline = performance.now() + RETRY_BUDGET_MS;
+
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      return await selectView(engine, id, signal);
+    } catch (cause) {
+      if (signal.aborted || !isTransientRefusal(cause) || performance.now() + delay > deadline) throw cause;
+    }
+
+    await wakeAfter(engine, delay, signal);
+  }
+
+  return selectView(engine, id, signal);
+}
+
+// Playa refuses a selection with a plain `Error` and no code (`packages/player/src/player.ts` at fcab895: busy at 7039,
+// the reference at 7086, 7174, 7534 and 7541, and placement evidence the next segment brings at 7155).
+const TRANSIENT_REFUSAL =
+  /media selection is busy|timeline reference (?:is stale or unavailable|changed during preparation|was retired during preparation)|MSE presentation evidence is unavailable/;
+
+function isTransientRefusal(cause: unknown): boolean {
+  return cause instanceof Error && TRANSIENT_REFUSAL.test(cause.message);
+}
+
+// A quality switch or a seek ends with one of these events, so the wait ends early on them.
+async function wakeAfter(engine: Player, delay: number, signal: AbortSignal) {
+  const wake = new AbortController();
+  const unsubscribes = (['qualitychange', 'qualitychangefailed', 'seeked'] as const).map((event) =>
+    engine.on(event, () => wake.abort())
+  );
+
+  try {
+    await sleep(delay, anyAbortSignal([signal, wake.signal]));
+  } catch {
+    signal.throwIfAborted();
+  } finally {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  }
+}
+
 // Playa rejects a view of another program, so the program is adopted first, then the view if Playa picked another.
-async function selectView(engine: Player, id: string) {
+async function selectView(engine: Player, id: string, signal: AbortSignal) {
   const program = engine.programs.find((candidate) => candidate.views.some((view) => view.id === id));
   if (!program) throw new RangeError(`Unknown view ${id}`);
 
-  if (program.id !== engine.currentProgram) await engine.selectProgram(program.id, await sameClockMap(engine, true));
+  if (program.id !== engine.currentProgram) {
+    await engine.selectProgram(program.id, { ...(await sameClockMap(engine, true, signal)), signal });
+  }
 
-  if (engine.currentView !== id) await engine.selectView(id, await sameClockMap(engine, false));
+  if (engine.currentView !== id) {
+    await engine.selectView(id, { ...(await sameClockMap(engine, false, signal)), signal });
+  }
 }
 
 // PoC only. Playa refuses a switch to another alternate set without a map from the target's media time to the playing
 // reference (MSF does not align render groups). Assumes every track of the broadcast shares one media clock, as the
 // node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for an unchanged output.
-async function sameClockMap(engine: Player, withAudio: boolean): Promise<MediaSelectionOptions | undefined> {
+async function sameClockMap(
+  engine: Player,
+  withAudio: boolean,
+  signal: AbortSignal
+): Promise<MediaSelectionOptions | undefined> {
+  signal.throwIfAborted();
+
   // The first read arms the observation, so it may be null for a moment.
   let reference = engine.mediaTimelineReference;
 
   for (let attempt = 0; !reference && attempt < 40; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleep(50, signal);
     reference = engine.mediaTimelineReference;
   }
 
