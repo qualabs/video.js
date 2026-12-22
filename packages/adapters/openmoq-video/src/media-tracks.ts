@@ -27,6 +27,10 @@ interface VideoTrackSwitch {
   target: string;
   abort: AbortController;
   settled: Promise<void>;
+  // Whether Playa adopted any selection since the first of the picks this one replaced.
+  committed: boolean;
+  // The rendition pinned before that first pick.
+  previousPin: string | undefined;
 }
 
 const RETRY_DELAYS_MS = [100, 200, 400, 800, 1_600];
@@ -121,6 +125,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
     // Programs and views carry no list event, so they are re-read on every adoption.
     #onSelectionAdopted(engine: Player) {
+      if (this.#switch) this.#switch.committed = true;
+
       this.#mirrorViews(engine);
       this.#mirrorLevels(engine.levels);
       this.#mirrorAudioTracks(engine);
@@ -180,6 +186,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       // Playa refuses a selection while another runs, so the previous pick is cancelled and this one waits for it.
       previous?.abort.abort();
 
+      const previousPin = previous ? previous.previousPin : this.#requested;
+
       // A pin belongs to the previous view's ladder, so the new view starts on auto.
       this.#requested = undefined;
       this.videoRenditions.selectedIndex = -1;
@@ -188,6 +196,8 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
         target,
         abort: new AbortController(),
         settled: (previous?.settled ?? Promise.resolve()).then(() => this.#runSwitch(engine, videoSwitch)),
+        committed: previous?.committed ?? false,
+        previousPin,
       };
 
       this.#switch = videoSwitch;
@@ -206,8 +216,28 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       if (videoSwitch !== this.#switch) return;
 
       this.#switch = null;
+      this.#settleQuality(engine, videoSwitch);
+    }
+
+    // Playa keeps a pin onto the start rung of the view it switches to, so a switch that changed the selection goes to
+    // the rendition picked during it, else auto. One that changed nothing keeps the previous pin, which Playa never left.
+    #settleQuality(engine: Player, { committed, previousPin }: VideoTrackSwitch) {
+      const picked = this.#requested;
+      const appliesPick = !!picked && engine.levels.some((level) => levelIdentity(level) === picked);
+      const playing = committed ? undefined : previousPin;
+
+      this.#requested = playing;
       this.#mirrorViews(engine);
+
+      // Before re-reading the levels, or the cleared pin goes to auto.
+      if (!appliesPick) {
+        this.videoRenditions.selectedIndex = [...this.videoRenditions].findIndex(({ id }) => id === playing);
+      }
+
       this.#mirrorLevels(engine.levels);
+
+      if (appliesPick) this.#switchRendition();
+      else if (committed && !engine.autoQuality) engine.setQuality('auto').catch(noop);
     }
 
     // The list keeps only insertion order, so renditions are re-added from the first mismatch on, keeping `selected` by
@@ -262,6 +292,12 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
 
       const requested = this.videoRenditions[this.videoRenditions.selectedIndex]?.id;
       if (requested === this.#requested) return;
+
+      // Playa's levels are the previous view's until the switch settles, which applies the pick.
+      if (this.#switch) {
+        this.#requested = requested;
+        return;
+      }
 
       // Playa renumbers its levels without an event, so the index is looked up now.
       const quality = requested ? engine.levels.findIndex((level) => levelIdentity(level) === requested) : 'auto';

@@ -76,7 +76,11 @@ class FakePlayer {
     domain: 'media-time',
     observedSourceTimeUs: 0n,
   };
-  setQuality = vi.fn(async (_level: number | 'auto') => {});
+  autoQuality = true;
+  // Playa keeps a pin across a selection change, on the new view's start rung.
+  setQuality = vi.fn(async (level: number | 'auto') => {
+    this.autoQuality = level === 'auto';
+  });
   // Playa emits `audiochange` before the switch resolves.
   selectAudioTrack = vi.fn(async (id: string) => this.adoptAudio(id));
   // Playa adopts the program's first view, emitting programchange then viewchange, before it resolves.
@@ -1280,6 +1284,105 @@ describe('OpenMoqMediaTracksMixin', () => {
         expect(player.selectProgram).toHaveBeenCalledTimes(3);
         expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
         expect(selectedTrack(media)).toBe('tactical');
+      });
+    });
+
+    describe('quality across a switch', () => {
+      function pinRendition(media: InstanceType<typeof OpenMoqMediaTracks>, index: number): Promise<void> {
+        media.videoRenditions.selectedIndex = index;
+        return settle();
+      }
+
+      function selectedRendition(media: InstanceType<typeof OpenMoqMediaTracks>): string | undefined {
+        return media.videoRenditions[media.videoRenditions.selectedIndex]?.id;
+      }
+
+      function landAll(player: FakePlayer): Promise<void> {
+        for (const pending of [...player.pendingSelections]) pending.land();
+
+        return settle();
+      }
+
+      it('returns Playa to auto once a switch from a pin lands, and leaves auto alone', async () => {
+        const { media, player } = setup();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+
+        expect(player.setQuality).not.toHaveBeenCalled();
+
+        await pinRendition(media, 1);
+        media.videoTracks.getTrackById('booth')!.selected = true;
+        await settle();
+
+        expect(player.setQuality.mock.calls).toEqual([[1], ['auto']]);
+        expect(player.setQuality.mock.invocationCallOrder[1]).toBeGreaterThan(
+          player.selectProgram.mock.invocationCallOrder[0]!
+        );
+        expect(player.autoQuality).toBe(true);
+        expect(media.videoRenditions.selectedIndex).toBe(-1);
+      });
+
+      it('sends nothing between the two steps of a switch to another program', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+
+        expect(player.setQuality.mock.calls).toEqual([[0], ['auto']]);
+        expect(player.setQuality.mock.invocationCallOrder[1]).toBeGreaterThan(
+          player.selectView.mock.invocationCallOrder[0]!
+        );
+      });
+
+      it('applies a rendition of the target picked during the switch once it lands', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        await pinRendition(media, 0);
+
+        expect(player.setQuality).not.toHaveBeenCalled();
+
+        await landAll(player);
+
+        expect(player.setQuality.mock.calls).toEqual([[0]]);
+        expect(selectedRendition(media)).toBe(trackId('video-1080'));
+      });
+
+      it('returns to auto when the pick ends on the view a superseded switch committed', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        player.deferSelections();
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+        player.pendingSelections[0]!.commit();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        await landAll(player);
+
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(player.setQuality.mock.calls).toEqual([[0], ['auto']]);
+        expect(selectedRendition(media)).toBeUndefined();
+      });
+
+      it('selects the previous pin again, without a call, when the viewer goes back before the switch commits', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        player.deferSelections();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.videoTracks.getTrackById('booth')!.selected = true;
+        await settle();
+        await landAll(player);
+
+        expect(player.currentView).toBe('booth');
+        expect(player.setQuality.mock.calls).toEqual([[0]]);
+        expect(selectedRendition(media)).toBe(trackId('video-720'));
       });
     });
 
