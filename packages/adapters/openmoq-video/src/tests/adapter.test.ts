@@ -1459,6 +1459,7 @@ describe('OpenMoqAdapter', () => {
       media.addEventListener('resize', onResize);
       await startPlaying(media, emit);
       emit('qualitychange', { level: small, auto: true });
+      emit('viewchange', { view: null });
 
       expect(onResize).not.toHaveBeenCalled();
 
@@ -1514,6 +1515,33 @@ describe('OpenMoqAdapter', () => {
       emit('qualitychange', { level: small, auto: true });
 
       expect(onResize).toHaveBeenCalledTimes(2);
+    });
+
+    it('fires resize on LOC when a program or view switch changes the canvas size', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+      const levels = vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
+      const small = { ...level(0, 'booth-360p'), width: 640, height: 360 };
+
+      vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(0);
+      media.addEventListener('resize', onResize);
+      await startPlaying(media, emit, 'canvas');
+      levels.mockReturnValue([small]);
+      emit('viewchange', { view: null });
+
+      expect(onResize).toHaveBeenCalledTimes(2);
+      expect([media.videoWidth, media.videoHeight]).toEqual([640, 360]);
+
+      levels.mockReturnValue([level(0, 'video-720p')]);
+      emit('programchange', { program: null });
+
+      expect(onResize).toHaveBeenCalledTimes(3);
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
+
+      emit('viewchange', { view: null });
+
+      expect(onResize).toHaveBeenCalledTimes(3);
     });
   });
 

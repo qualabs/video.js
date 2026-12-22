@@ -446,6 +446,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#unsubscribes = [
       player.on('ready', () => this.#onReady(player, video, canvas)),
       player.on('qualitychange', ({ level }) => this.#onQualityChange(player, canvas, level)),
+      player.on('programchange', () => this.#onSelectionChange(player, canvas)),
+      player.on('viewchange', () => this.#onSelectionChange(player, canvas)),
       player.on('play', () => this.#onPlay()),
       player.on('pause', () => this.#onPause()),
       player.on('playing', () => this.#onPlaying()),
@@ -642,6 +644,13 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (canvas && sizeCanvas(canvas, level) && player.activeMediaType === 'canvas') {
       this.dispatchEvent(new Event('resize'));
     }
+  }
+
+  // Playa adopts a program or view with its level and fires no `qualitychange` for it.
+  #onSelectionChange(player: Player, canvas: HTMLCanvasElement | null): void {
+    const level = player.levels[player.currentLevel];
+
+    if (level) this.#onQualityChange(player, canvas, level);
   }
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
