@@ -97,7 +97,8 @@ const SAMPLE: PlayaStatsSample = {
   bytesReceived: 1_250_000,
 };
 
-const NO_SESSION: PlayaSession = { url: null, draft: null, state: null, close: null };
+const NO_SESSION: PlayaSession = { url: null, namespace: null, draft: null, transport: null, state: null, close: null };
+const TRANSPORT = { kind: 'webtransport', protocol: 'moqt-16' } as const;
 
 class TestPlaya {
   static version = '0.7.0';
@@ -210,7 +211,7 @@ describe('toPlayaSession', () => {
     const established = toPlayaSession(connecting, { type: 'session_established', selectedVersion: 0n });
     const closed = toPlayaSession(established, { type: 'session_closed', error: 0, reason: 'bye' });
 
-    expect(connecting).toEqual({ url: 'https://relay.example/moq', draft: null, state: 'connecting', close: null });
+    expect(connecting).toEqual({ ...NO_SESSION, url: 'https://relay.example/moq', state: 'connecting' });
     expect(established).toEqual({ ...connecting, state: 'established' });
     expect(closed).toEqual({ ...connecting, state: 'closed', close: { code: 0, reason: 'bye' } });
   });
@@ -221,22 +222,43 @@ describe('toPlayaSession', () => {
     expect(closed.close).toEqual({});
   });
 
-  it('starts over on a new connection', () => {
-    const closed = toPlayaSession(NO_SESSION, { type: 'session_closed', reason: 'bye' });
+  it('keeps the namespace and transport of a closed session', () => {
+    const established: PlayaSession = { ...NO_SESSION, namespace: 'live', transport: TRANSPORT, state: 'established' };
+    const closed = toPlayaSession(established, { type: 'session_closed', reason: 'bye' });
+
+    expect(closed).toEqual({ ...established, state: 'closed', close: { reason: 'bye' } });
+  });
+
+  it('starts over on a new connection, in the same namespace', () => {
+    const closed: PlayaSession = {
+      url: 'https://relay.example/moq',
+      namespace: 'live',
+      draft: 16,
+      transport: TRANSPORT,
+      state: 'closed',
+      close: { reason: 'bye' },
+    };
     const connecting = toPlayaSession(closed, { type: 'session_connecting', url: 'https://relay.example/other' });
 
-    expect(connecting).toEqual({ url: 'https://relay.example/other', draft: null, state: 'connecting', close: null });
+    expect(connecting).toEqual({
+      url: 'https://relay.example/other',
+      namespace: 'live',
+      draft: null,
+      transport: null,
+      state: 'connecting',
+      close: null,
+    });
   });
 });
 
 describe('toPlayaStatsSample', () => {
-  it('keeps the frame counts on LOC', () => {
+  it('keeps the frame counts on the WebCodecs path', () => {
     const sample = toPlayaStatsSample({ ...STATS, videoPlaybackQuality: null }, 'canvas');
 
     expect(sample).toEqual({ ...SAMPLE, framesDecoded: 300, framesRendered: 298 });
   });
 
-  it('takes the frame totals of the <video> on CMAF, under their own names', () => {
+  it('takes the frame totals of the <video> on the MSE path, under their own names', () => {
     const sample = toPlayaStatsSample(STATS, 'video');
 
     expect(sample).toEqual({ ...SAMPLE, totalVideoFrames: 290, droppedVideoFrames: 3 });

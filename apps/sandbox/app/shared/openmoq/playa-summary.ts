@@ -1,4 +1,10 @@
-import type { PlayerDiagnosticSubscription, PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
+import type {
+  PlayerDiagnosticConnection,
+  PlayerDiagnosticSubscription,
+  PlayerEventMap,
+  PlayerStats,
+  SupportReport,
+} from '@openmoq/player';
 import type { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
@@ -65,7 +71,9 @@ export interface PlayaSessionClose {
 
 export interface PlayaSession {
   url: string | null;
+  namespace: string | null;
   draft: number | null;
+  transport: PlayerDiagnosticConnection['connection']['transportInfo'];
   state: 'connecting' | 'established' | 'closed' | null;
   close: PlayaSessionClose | null;
 }
@@ -165,7 +173,7 @@ export function toPlayaFailedSubscription(event: SubscribeFailedEvent): PlayaSub
 export function toPlayaSession(session: PlayaSession, event: SessionEvent): PlayaSession {
   switch (event.type) {
     case 'session_connecting':
-      return { url: event.url, draft: null, state: 'connecting', close: null };
+      return { ...session, url: event.url, draft: null, transport: null, state: 'connecting', close: null };
     case 'session_established':
       return { ...session, state: 'established' };
     case 'session_closed':
@@ -203,7 +211,7 @@ export function toPlayaStatsSample(
       totalVideoFrames: videoPlaybackQuality.totalVideoFrames,
       droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
     }),
-    // On CMAF the `<video>` decodes, so Playa's own frame counts describe LOC only; CMAF has `videoPlaybackQuality`.
+    // On MSE the `<video>` decodes, so Playa's frame counts describe WebCodecs only; MSE has `videoPlaybackQuality`.
     // Playa 0.7.0 reports buffer depths and `framesDropped` as fixed zeros; the stats report (#41) brings them back.
     ...(activeMediaType === 'canvas' && {
       framesDecoded: stats.framesDecoded,

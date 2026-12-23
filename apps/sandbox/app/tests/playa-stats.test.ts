@@ -93,7 +93,14 @@ describe('playaStatsFeature', () => {
         audioTracks: [AUDIO_TRACK],
         currentAudioTrack: 0,
       },
-      playaSession: { url: URL, draft: 16, state: 'established', close: null },
+      playaSession: {
+        url: URL,
+        namespace: 'live',
+        draft: 16,
+        transport: { kind: 'webtransport', protocol: 'moqt-16' },
+        state: 'established',
+        close: null,
+      },
       playaStats: { latest: null, history: [] },
     });
   });
@@ -121,7 +128,7 @@ describe('playaStatsFeature', () => {
     expect(selectPlayaStats(store.state)).toEqual({
       playaInfo: null,
       playaCatalog: null,
-      playaSession: { url: null, draft: null, state: null, close: null },
+      playaSession: { url: null, namespace: null, draft: null, transport: null, state: null, close: null },
       playaStats: { latest: null, history: [] },
     });
   });
@@ -289,8 +296,28 @@ describe('playaStatsFeature', () => {
     previous.diagnosticSource.emit('session_closed', { type: 'session_closed', reason: 'bye' });
     next.diagnosticSource.emit('session_connecting', { type: 'session_connecting', url: URL });
 
-    expect(store.state.playaSession).toEqual({ url: URL, draft: null, state: 'connecting', close: null });
+    expect(store.state.playaSession).toEqual({
+      url: URL,
+      namespace: 'live',
+      draft: null,
+      transport: null,
+      state: 'connecting',
+      close: null,
+    });
     expect(store.state.playaInfo?.state).toBe('loading');
+  });
+
+  it('keeps the namespace and drops the transport when the engine reconnects', () => {
+    const engine = new TestPlaya();
+    const { store } = setup(engine);
+
+    expect(store.state.playaSession.namespace).toBe('live');
+
+    play(engine, 'video');
+    engine.diagnosticSource.emit('session_closed', { type: 'session_closed', reason: 'goaway' });
+    engine.diagnosticSource.emit('session_connecting', { type: 'session_connecting', url: URL });
+
+    expect(store.state.playaSession).toMatchObject({ namespace: 'live', transport: null, state: 'connecting' });
   });
 
   it('samples the engine stats every second', () => {
