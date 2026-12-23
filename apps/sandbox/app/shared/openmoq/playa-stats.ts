@@ -1,5 +1,4 @@
 import { definePlayerFeature } from '@videojs/core';
-import { createSelector } from '@videojs/store';
 
 import { bindPlayaEngine, hasPlayaEngine } from './playa-engine';
 import {
@@ -186,5 +185,3 @@ export const playaStatsFeature = definePlayerFeature({
     bindPlayaEngine({ media, signal, reset: () => set(createPlayaStatsState()), observe });
   },
 });
-
-export const selectPlayaStats = createSelector(playaStatsFeature);

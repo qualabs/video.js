@@ -1,10 +1,9 @@
 import { qualityFeature } from '@videojs/core';
 import type { PlayerTarget } from '@videojs/core/dom';
-import { createStore } from '@videojs/store';
+import { createSelector, createStore } from '@videojs/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { toPlayaCatalogView } from '../shared/openmoq/playa-catalog-view';
-import { playaStatsFeature, selectPlayaStats } from '../shared/openmoq/playa-stats';
+import { playaStatsFeature } from '../shared/openmoq/playa-stats';
 import {
   activeSubscription,
   AUDIO_TRACK,
@@ -19,6 +18,8 @@ import {
 } from './playa-fakes';
 
 const CATALOG_TRACKS = [VIDEO_TRACK, { name: 'audio', packaging: 'loc', role: 'audio', isLive: true }];
+
+const selectPlayaStats = createSelector(playaStatsFeature);
 
 function setup(engine: TestPlaya | null = null, media = new TestMedia()) {
   const store = createStore<PlayerTarget>()(playaStatsFeature);
@@ -183,7 +184,7 @@ describe('playaStatsFeature', () => {
     expect(store.state.playaCatalog).toMatchObject({ levels: [level], currentLevel: 0 });
   });
 
-  it('updates the panel rows on catalog_updated', () => {
+  it('replaces the catalog tracks on catalog_updated', () => {
     const engine = new TestPlaya();
     const { media, store } = setup();
 
@@ -194,8 +195,8 @@ describe('playaStatsFeature', () => {
       catalog: { version: 2, tracks: [{ ...VIDEO_TRACK, name: 'video-720', packaging: 'cmaf', altGroup: 1 }] },
     });
 
-    expect(toPlayaCatalogView(store.state.playaCatalog).tracks.rows).toEqual([
-      { id: 'video-720', cells: ['video-720', 'cmaf', 'video', '—', '1', 'avc1.640028', '—', '—', '—', '—', '—'] },
+    expect(store.state.playaCatalog?.tracks).toEqual([
+      { name: 'video-720', packaging: 'cmaf', role: 'video', altGroup: 1, isLive: true, codec: 'avc1.640028' },
     ]);
   });
 
