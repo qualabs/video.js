@@ -49,6 +49,31 @@ const ON_DEMAND_TRACK: CatalogVideoTrack = {
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
+type Engine = Player['diagnosticSource'];
+
+type EngineStats = Engine['stats'];
+
+type EngineEvent = Parameters<Parameters<Engine['on']>[1]>[0];
+
+type Snapshot = ReturnType<Engine['diagnosticSnapshot']>;
+
+type Connection = Snapshot['connections'][number]['connection'];
+
+type DiagnosticTrack = Snapshot['tracks'][number];
+
+// SAFETY: the adapter reads only the draft and transport of a connection.
+const CONNECTION = { draftVersion: 16, transportInfo: { kind: 'webtransport', protocol: 'moqt-16' } } as Connection;
+const STATS = { bytesReceived: 500_000, framesDecoded: 240, framesDropped: 3 };
+const CMAF_SNAPSHOT: Partial<Snapshot> = {
+  connections: [{ connection: CONNECTION, endpoint: null }],
+  tracks: [
+    diagnosticTrack('video-1080', 'video'),
+    diagnosticTrack('video-360', 'video'),
+    diagnosticTrack('audio', 'audio'),
+  ],
+  subscriptions: [subscription('video-1080', 'video'), subscription('audio', 'audio')],
+};
+
 const adapters: OpenMoqAdapter[] = [];
 
 // jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
@@ -234,6 +259,70 @@ function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErro
   vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
   emit('error', { severity: 'fatal', code, message: 'playa failure' });
   emit('statechange', { state: 'error' });
+}
+
+/**
+ * Lets a test emit the engine events Playa would, to the newest Player's engine. Call it before a source loads: the
+ * adapter subscribes as it creates the Player, and the facade subscribes to none of these events.
+ */
+function stubEngineEvents() {
+  const listeners: { engine: Engine; type: string; listener: (event: never) => void; off: boolean }[] = [];
+  const probe = new Player(null, SOURCE);
+  const engine: Engine = Object.getPrototypeOf(probe.diagnosticSource);
+  const on = engine.on;
+
+  probe.destroy().catch(noop);
+  playerOptions.length = 0;
+  vi.spyOn(engine, 'on').mockImplementation(function (this: Engine, type, listener) {
+    const entry = { engine: this, type, listener, off: false };
+    const unsubscribe = on.call(this, type, listener);
+
+    listeners.push(entry);
+
+    return () => {
+      entry.off = true;
+      unsubscribe();
+    };
+  });
+
+  return (event: EngineEvent): void => {
+    const newest = listeners.at(-1)?.engine;
+
+    for (const entry of listeners) {
+      if (entry.engine !== newest || entry.type !== event.type || entry.off) continue;
+
+      // SAFETY: The listener stored for `event.type` was registered by `on(event.type)`, so it takes this payload.
+      entry.listener(event as never);
+    }
+  };
+}
+
+/** Serves the given parts of the current Player's diagnostic snapshot. */
+function stubSnapshot(media: OpenMoqAdapter, snapshot: Partial<Snapshot>) {
+  const engine = media.engine?.diagnosticSource;
+  if (!engine) throw new Error('No Player to stub.');
+
+  const actual = engine.diagnosticSnapshot();
+
+  return vi.spyOn(engine, 'diagnosticSnapshot').mockReturnValue({ ...actual, ...snapshot });
+}
+
+/** Serves the given figures over the stats of the current Player's engine only, and counts the snapshots read. */
+function stubEngineStats(media: OpenMoqAdapter, stats: Partial<EngineStats>) {
+  const engine = media.engine?.diagnosticSource;
+  if (!engine) throw new Error('No Player to stub.');
+
+  const actual = engine.stats;
+
+  return vi.spyOn(engine, 'stats', 'get').mockReturnValue({ ...actual, ...stats });
+}
+
+function diagnosticTrack(name: string, mediaType: string | null): DiagnosticTrack {
+  return { namespace: ['live'], name, mediaType, codec: null, packaging: 'cmaf' };
+}
+
+function subscription(name: string, mediaType: string): Snapshot['subscriptions'][number] {
+  return { connection: CONNECTION, requestId: 2n, trackAlias: null, namespace: ['live'], name, mediaType };
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -1353,6 +1442,396 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.duration).toBe(Number.POSITIVE_INFINITY);
       expect(events).toEqual([]);
+    });
+  });
+
+  describe('bandwidthEstimate', () => {
+    it('stays undefined while Playa receives media', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+
+      expect(media.bandwidthEstimate).toBeUndefined();
+    });
+  });
+
+  describe('bytesLoaded', () => {
+    it('is undefined before a source loads', () => {
+      expect(setup().bytesLoaded).toBeUndefined();
+    });
+
+    it('reports the payload bytes Playa received', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+
+      expect(media.bytesLoaded).toBe(500_000);
+    });
+
+    it('reports nothing from a replaced source, then the bytes of the next one', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media.bytesLoaded).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+      stubEngineStats(media, { bytesReceived: 9_000 });
+
+      expect(media.bytesLoaded).toBe(9_000);
+    });
+
+    it('reads one Playa snapshot for the figures read before the next microtask', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+
+      const read = stubEngineStats(media, STATS);
+      const figures = () => [media.bytesLoaded, media.decodedFrames, media.droppedFrames];
+
+      expect(figures()).toEqual([500_000, 240, 3]);
+      expect(read).toHaveBeenCalledOnce();
+
+      await Promise.resolve();
+      figures();
+
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe.each([
+    ['decodedFrames', 'framesDecoded', 240],
+    ['droppedFrames', 'framesDropped', 3],
+  ] as const)('%s', (getter, stat, value) => {
+    it('is undefined before a source loads', () => {
+      expect(setup()[getter]).toBeUndefined();
+    });
+
+    it("reports Playa's count while it draws to the canvas", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+
+      expect(media[getter]).toBe(value);
+    });
+
+    it('leaves the count to the <video> while Playa plays through it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'video');
+      stubEngineStats(media, STATS);
+
+      expect(media[getter]).toBeUndefined();
+    });
+
+    it('reports nothing from a replaced source, then the count of the next one', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media[getter]).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+      stubEngineStats(media, { [stat]: 12 });
+
+      expect(media[getter]).toBe(12);
+    });
+  });
+
+  describe('diagnostics', () => {
+    beforeEach(() => {
+      vi.spyOn(Player, 'checkSupport').mockReturnValue({
+        ...Player.checkSupport(),
+        supported: true,
+        transport: 'webtransport',
+        decoder: 'webcodecs',
+      });
+    });
+
+    /** Plays the stream up to Playa's first frame over an established session, with Playa's readiness label. */
+    async function playEstablished(media: OpenMoqAdapter, mediaType: 'video' | 'canvas' = 'video') {
+      const emit = stubPlaya();
+      const emitEngine = stubEngineEvents();
+
+      vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      vi.spyOn(media.engine!.diagnosticSource, 'readyStateLabel', 'get').mockReturnValue('HAVE_MEDIA');
+      stubSnapshot(media, CMAF_SNAPSHOT);
+      emitEngine({ type: 'session_connecting', url: SOURCE.url });
+      emitEngine({ type: 'session_established', selectedVersion: 16n });
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
+      emit('playing', {});
+
+      return { emit, emitEngine };
+    }
+
+    function rowValue(media: OpenMoqAdapter, id: string): string | undefined {
+      return media.diagnostics?.find((row) => row.id === id)?.value;
+    }
+
+    it('is undefined before a source loads and after detach', async () => {
+      const media = setup();
+
+      expect(media.diagnostics).toBeUndefined();
+
+      await playEstablished(media);
+      media.detach();
+
+      expect(media.diagnostics).toBeUndefined();
+    });
+
+    it.each([
+      ['video', `${Player.version} · MSE (<video>)`],
+      ['canvas', `${Player.version} · WebCodecs (<canvas>)`],
+    ] as const)(
+      'lists an established session on %s, with only the relay and namespace to copy',
+      async (mediaType, playa) => {
+        const media = setup();
+
+        await playEstablished(media, mediaType);
+
+        expect(media.diagnostics).toStrictEqual([
+          { id: 'relay', label: 'Relay', value: 'https://relay.example.com/moq', copy: true },
+          { id: 'namespace', label: 'Namespace', value: 'live', copy: true },
+          { id: 'draft', label: 'Draft', value: 'draft-16' },
+          { id: 'transport', label: 'Transport', value: 'webtransport · moqt-16' },
+          { id: 'session', label: 'Session', value: 'established' },
+          { id: 'playa', label: 'Playa', value: playa },
+          { id: 'player', label: 'Player', value: 'playing · HAVE_MEDIA' },
+          { id: 'support', label: 'Support', value: 'webtransport · webcodecs' },
+          { id: 'catalog', label: 'Catalog', value: '3 tracks (2 video, 1 audio)' },
+          { id: 'subscriptions', label: 'Subscriptions', value: '2 active' },
+        ]);
+      }
+    );
+
+    it('lists no draft or transport until the session is established', async () => {
+      stubPlaya();
+
+      const emitEngine = stubEngineEvents();
+      const media = setup();
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      stubSnapshot(media, CMAF_SNAPSHOT);
+      emitEngine({ type: 'session_connecting', url: SOURCE.url });
+
+      expect(media.diagnostics?.map(({ id }) => id)).toEqual([
+        'relay',
+        'namespace',
+        'session',
+        'playa',
+        'player',
+        'support',
+        'catalog',
+        'subscriptions',
+      ]);
+      expect(rowValue(media, 'session')).toBe('connecting');
+      expect(rowValue(media, 'playa')).toBe(Player.version);
+    });
+
+    it.each([
+      [{ error: 0, reason: 'bye' }, 'closed (0: bye)'],
+      [{ reason: 'bye' }, 'closed (bye)'],
+      [{ error: 3 }, 'closed (3)'],
+      [{}, 'closed'],
+    ])('shows the close code and reason of %o', async (close, value) => {
+      const media = setup();
+      const { emitEngine } = await playEstablished(media);
+
+      emitEngine({ type: 'session_closed', ...close });
+
+      expect(rowValue(media, 'session')).toBe(value);
+    });
+
+    it.each([
+      [
+        'keeps only the origin and path of the relay',
+        'https://user:secret@relay.example.com:4433/moq?jwt=abc#x',
+        'https://relay.example.com:4433/moq',
+      ],
+      [
+        'keeps the origin and path of a moqt relay',
+        'moqt://relay.example.com:4433/moq?x=1',
+        'moqt://relay.example.com:4433/moq',
+      ],
+      ['keeps a relay it cannot parse as is', 'relay.example.com/moq', 'relay.example.com/moq'],
+    ])('%s', async (_name, url, value) => {
+      stubPlaya();
+
+      const media = setup();
+
+      media.source = { ...SOURCE, url };
+      await nextEvent(media, 'loadstart');
+
+      expect(rowValue(media, 'relay')).toBe(value);
+    });
+
+    it('shows the transport kind alone without a protocol', async () => {
+      stubPlaya();
+
+      const emitEngine = stubEngineEvents();
+      const media = setup();
+      // SAFETY: the adapter reads only the draft and transport of a connection.
+      const connection = { draftVersion: 16, transportInfo: { kind: 'webtransport', protocol: null } } as Connection;
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      stubSnapshot(media, { connections: [{ connection, endpoint: null }] });
+      emitEngine({ type: 'session_established', selectedVersion: 16n });
+
+      expect(rowValue(media, 'transport')).toBe('webtransport');
+    });
+
+    it('counts the catalog tracks without roles', async () => {
+      stubPlaya();
+
+      const media = setup();
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      stubSnapshot(media, { tracks: [diagnosticTrack('video', null)] });
+
+      expect(rowValue(media, 'catalog')).toBe('1 track');
+    });
+
+    it('lists each refused track once after the counts, and not again once it was active', async () => {
+      const media = setup();
+      const { emitEngine } = await playEstablished(media);
+      const snapshot = stubSnapshot(media, {});
+      const established = media.engine!.diagnosticSource.diagnosticSnapshot();
+
+      emitEngine({
+        type: 'track_subscribe_failed',
+        trackName: 'video-4k',
+        mediaType: 'video',
+        requestId: 6n,
+        errorCode: 3n,
+        reason: 'Unauthorized',
+      });
+      emitEngine({
+        type: 'track_subscribe_failed',
+        trackName: 'video-4k',
+        mediaType: 'video',
+        requestId: 6n,
+        errorCode: 4n,
+        reason: 'Track does not exist',
+      });
+      emitEngine({
+        type: 'track_subscribe_failed',
+        trackName: 'audio-es',
+        mediaType: 'audio',
+        requestId: 8n,
+        errorCode: 4n,
+        reason: '',
+      });
+
+      expect(media.diagnostics?.slice(-3)).toEqual([
+        { id: 'subscriptions', label: 'Subscriptions', value: '2 active · 2 refused' },
+        { id: 'refused:video-4k', label: 'Refused', value: 'video-4k (4: Track does not exist)' },
+        { id: 'refused:audio-es', label: 'Refused', value: 'audio-es (4)' },
+      ]);
+
+      snapshot.mockReturnValue({ ...established, subscriptions: [subscription('video-4k', 'video')] });
+
+      expect(media.diagnostics?.slice(-2)).toEqual([
+        { id: 'subscriptions', label: 'Subscriptions', value: '1 active · 1 refused' },
+        { id: 'refused:audio-es', label: 'Refused', value: 'audio-es (4)' },
+      ]);
+
+      snapshot.mockReturnValue({ ...established, subscriptions: [] });
+
+      expect(media.diagnostics?.slice(-2)).toEqual([
+        { id: 'subscriptions', label: 'Subscriptions', value: '0 active · 1 refused' },
+        { id: 'refused:audio-es', label: 'Refused', value: 'audio-es (4)' },
+      ]);
+    });
+
+    it('keeps the rows after a Playa fatal error, with the session close', async () => {
+      const media = setup();
+      const { emit, emitEngine } = await playEstablished(media);
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      failPlaya(emit);
+      emitEngine({ type: 'session_closed', error: 3, reason: 'connection lost' });
+
+      expect(rowValue(media, 'session')).toBe('closed (3: connection lost)');
+      expect(rowValue(media, 'draft')).toBe('draft-16');
+    });
+
+    it.each([
+      ['the next source', (media: OpenMoqAdapter) => (media.source = { ...SOURCE, namespace: 'other' })],
+      ['detach', (media: OpenMoqAdapter) => media.detach()],
+    ])('keeps the rows of a failed load until %s', async (_name, leave) => {
+      stubPlaya();
+
+      const loads = deferLoads();
+      const emitEngine = stubEngineEvents();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      emitEngine({ type: 'session_connecting', url: SOURCE.url });
+      emitEngine({ type: 'session_closed', error: 1, reason: 'refused' });
+      loads[0]!.reject(new Error('Session closed'));
+      await flush();
+
+      expect(media.engine).toBeNull();
+      expect(rowValue(media, 'session')).toBe('closed (1: refused)');
+
+      leave(media);
+
+      expect(media.diagnostics).toBeUndefined();
+    });
+
+    it('lists nothing from a replaced source, then the rows of the next one', async () => {
+      const media = setup();
+      const { emitEngine } = await playEstablished(media);
+
+      emitEngine({
+        type: 'track_subscribe_failed',
+        trackName: 'video-4k',
+        mediaType: 'video',
+        requestId: 6n,
+        errorCode: 4n,
+        reason: 'Track does not exist',
+      });
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media.diagnostics).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+
+      expect(media.diagnostics?.map(({ id }) => id)).toEqual([
+        'relay',
+        'namespace',
+        'playa',
+        'player',
+        'support',
+        'catalog',
+        'subscriptions',
+      ]);
+      expect(rowValue(media, 'namespace')).toBe('other');
     });
   });
 

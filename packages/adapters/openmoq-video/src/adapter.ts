@@ -22,7 +22,32 @@ import { abortable } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
 import { isUndefined } from '@videojs/utils/predicate';
 
+import { formatCatalog, formatPlaya, formatRelay, formatTransport, withError } from './diagnostics';
 import { OpenMoqMediaTracksMixin } from './media-tracks';
+
+// Copied from videojs/video.js#9985 (`packages/media/src/core/types.ts`); import them from `@videojs/media` once it merges.
+interface MediaNetworkCapability {
+  readonly bandwidthEstimate: number | undefined;
+  readonly bytesLoaded?: number | undefined;
+}
+
+interface MediaPlaybackStatsCapability {
+  readonly frameRate?: number | undefined;
+  readonly decodedFrames?: number | undefined;
+  readonly droppedFrames?: number | undefined;
+  readonly bufferAhead?: number | undefined;
+}
+
+interface MediaDiagnostic {
+  id: string;
+  label: string;
+  value: string;
+  copy?: boolean | string | undefined;
+}
+
+interface MediaDiagnosticsCapability {
+  readonly diagnostics: readonly MediaDiagnostic[] | undefined;
+}
 
 const playaErrorCodeToMediaErrorCode: Record<number, number> = {
   [PlayerErrorCode.CONTROL_STREAM_LOST]: MediaError.MEDIA_ERR_NETWORK,
@@ -61,6 +86,26 @@ export type OpenMoqSource = Pick<PlayerOptions, 'url' | 'namespace' | 'catalogTr
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
+type Engine = Player['diagnosticSource'];
+
+type EngineStats = Engine['stats'];
+
+type Connection = ReturnType<Engine['diagnosticSnapshot']>['connections'][number]['connection'];
+
+interface Session {
+  state: 'connecting' | 'established' | 'closed';
+  draft?: Connection['draftVersion'] | undefined;
+  transport?: NonNullable<Connection['transportInfo']> | undefined;
+  closeCode?: number | undefined;
+  closeReason?: string | undefined;
+}
+
+interface Refusal {
+  trackName: string;
+  errorCode: bigint;
+  reason: string;
+}
+
 interface LiveEdgeAnchor {
   currentTime: number;
   wallTime: number;
@@ -79,7 +124,10 @@ export interface OpenMoqAdapterProps {
   source: OpenMoqSource | null;
 }
 
-class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
+class OpenMoqAdapterCore
+  extends EventTarget
+  implements Partial<Video>, MediaNetworkCapability, MediaPlaybackStatsCapability, MediaDiagnosticsCapability
+{
   static readonly defaultProps: OpenMoqAdapterProps = {
     src: '',
     source: null,
@@ -111,6 +159,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #resumingInPlace = false;
   #liveOnPlay = false;
   #liveProgressInterval: ReturnType<typeof setInterval> | null = null;
+  #engineStats: EngineStats | undefined;
+  #session: Session | null = null;
+  #refusals: Refusal[] = [];
+  #failedLoadDiagnostics: MediaDiagnostic[] | undefined;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
   // Guards async player creation across source changes and attach/detach cycles.
@@ -385,6 +437,127 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return (this.#catalogTrack?.trackDuration ?? Number.NaN) / 1000;
   }
 
+  /**
+   * Always `undefined`: on live MoQ the relay forwards at the publisher's pace, so a received rate measures the
+   * stream's bitrate, not the connection.
+   *
+   * @internal
+   */
+  get bandwidthEstimate(): number | undefined {
+    return undefined;
+  }
+
+  /**
+   * Payload bytes of every media object Playa received for the current source, without MOQT or QUIC overhead.
+   *
+   * @internal
+   */
+  get bytesLoaded(): number | undefined {
+    return this.#readEngineStats()?.bytesReceived;
+  }
+
+  /**
+   * Video decode commands Playa issued, while it draws to the canvas. On the `<video>` the element counts frames.
+   *
+   * @internal
+   */
+  get decodedFrames(): number | undefined {
+    return this.#readCanvasStats()?.framesDecoded;
+  }
+
+  /**
+   * Frames Playa discarded before decoding or too late to draw, while it draws to the canvas.
+   *
+   * @internal
+   */
+  get droppedFrames(): number | undefined {
+    return this.#readCanvasStats()?.framesDropped;
+  }
+
+  /**
+   * Facts about the Playa session for debugging, built on each read. A failed load keeps its facts until the next
+   * source.
+   *
+   * @internal
+   */
+  get diagnostics(): readonly MediaDiagnostic[] | undefined {
+    if (this.#player) return this.#readDiagnostics(this.#player);
+
+    return this.#error ? this.#failedLoadDiagnostics : undefined;
+  }
+
+  #readCanvasStats(): EngineStats | undefined {
+    return this.#player?.activeMediaType === 'canvas' ? this.#readEngineStats() : undefined;
+  }
+
+  // Playa builds a new snapshot on every read, and a stats reading reads several figures synchronously; the snapshot is
+  // kept until the next microtask.
+  #readEngineStats(): EngineStats | undefined {
+    const player = this.#player;
+    if (!player) return undefined;
+
+    if (!this.#engineStats) {
+      this.#engineStats = player.diagnosticSource.stats;
+      queueMicrotask(() => {
+        this.#engineStats = undefined;
+      });
+    }
+
+    return this.#engineStats;
+  }
+
+  #readDiagnostics(player: Player): MediaDiagnostic[] {
+    const { tracks, subscriptions } = player.diagnosticSource.diagnosticSnapshot();
+    const { transport, decoder } = Player.checkSupport();
+    const session = this.#session;
+    const url = this.#source?.url;
+    const namespace = this.#source?.namespace;
+    const rows: MediaDiagnostic[] = [];
+
+    // A refusal is dropped for good once its track is subscribed, so a track switched away from is not refused again.
+    this.#refusals = this.#refusals.filter(({ trackName }) => !subscriptions.some(({ name }) => name === trackName));
+
+    const refusals = this.#refusals;
+    const active = `${subscriptions.length} active`;
+
+    if (url) rows.push({ id: 'relay', label: 'Relay', value: formatRelay(url), copy: true });
+
+    if (namespace) rows.push({ id: 'namespace', label: 'Namespace', value: namespace, copy: true });
+
+    if (!isUndefined(session?.draft)) rows.push({ id: 'draft', label: 'Draft', value: `draft-${session.draft}` });
+
+    if (session?.transport) {
+      rows.push({ id: 'transport', label: 'Transport', value: formatTransport(session.transport) });
+    }
+
+    if (session) {
+      rows.push({
+        id: 'session',
+        label: 'Session',
+        value: withError(session.state, session.closeCode, session.closeReason),
+      });
+    }
+
+    rows.push(
+      { id: 'playa', label: 'Playa', value: formatPlaya(Player.version, player.activeMediaType) },
+      { id: 'player', label: 'Player', value: `${player.state} · ${player.diagnosticSource.readyStateLabel}` },
+      { id: 'support', label: 'Support', value: `${transport} · ${decoder}` },
+      { id: 'catalog', label: 'Catalog', value: formatCatalog(tracks) },
+      {
+        id: 'subscriptions',
+        label: 'Subscriptions',
+        value: refusals.length ? `${active} · ${refusals.length} refused` : active,
+      },
+      ...refusals.map(({ trackName, errorCode, reason }) => ({
+        id: `refused:${trackName}`,
+        label: 'Refused',
+        value: withError(trackName, errorCode, reason),
+      }))
+    );
+
+    return rows;
+  }
+
   #reload(): void {
     const generation = ++this.#generation;
 
@@ -410,6 +583,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#release();
     this.#error = null;
     this.#failedBeforeMetadata = false;
+    this.#failedLoadDiagnostics = undefined;
+    this.#session = null;
+    this.#refusals = [];
 
     if (replaced) this.dispatchEvent(new Event('emptied'));
 
@@ -441,6 +617,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       muted: this.#muted,
     });
 
+    const engine = player.diagnosticSource;
+
     this.#canvas = canvas;
     this.#player = player;
     this.#unsubscribes = [
@@ -459,6 +637,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       player.on('statechange', ({ state }) => this.#onStateChange(state)),
       player.on('ended', () => this.dispatchEvent(new Event('ended'))),
       player.on('error', ({ severity, code, message }) => this.#onError(player, severity, code, message)),
+      engine.on('session_connecting', () => this.#onSessionConnecting()),
+      engine.on('session_established', () => this.#onSessionEstablished(engine)),
+      engine.on('session_closed', ({ error, reason }) => this.#onSessionClosed(error, reason)),
+      engine.on('track_subscribe_failed', (refusal) => this.#onSubscribeFailed(refusal)),
     ];
     this.#playerState = player.state;
     this.dispatchEvent(new Event('loadstart'));
@@ -613,6 +795,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #failLoad(error: MediaError): void {
     const beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA;
 
+    this.#failedLoadDiagnostics = this.#player ? this.#readDiagnostics(this.#player) : undefined;
     this.#release();
     this.#fail(error, beforeMetadata);
   }
@@ -710,6 +893,33 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     error.data = { playaErrorCode: code, message };
     this.#seeking = false;
     this.#fail(error);
+  }
+
+  #onSessionConnecting(): void {
+    this.#session = { state: 'connecting' };
+  }
+
+  // Playa lists the connection before it connects, holding the configured draft until then, so the negotiated draft and
+  // transport are read once the session is established.
+  #onSessionEstablished(engine: Engine): void {
+    const connection = engine.diagnosticSnapshot().connections[0]?.connection;
+
+    this.#session = {
+      state: 'established',
+      draft: connection?.draftVersion,
+      transport: connection?.transportInfo ?? undefined,
+    };
+  }
+
+  #onSessionClosed(closeCode: number | undefined, closeReason: string | undefined): void {
+    this.#session = { ...this.#session, state: 'closed', closeCode, closeReason };
+  }
+
+  #onSubscribeFailed({ trackName, errorCode, reason }: Refusal): void {
+    this.#refusals = [
+      ...this.#refusals.filter((refusal) => refusal.trackName !== trackName),
+      { trackName, errorCode, reason },
+    ];
   }
 
   // Playa keeps reporting `muted: true` until `unmute()` settles, so only the level is taken from here.
