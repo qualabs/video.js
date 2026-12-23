@@ -49,7 +49,7 @@ function createPlayaStatsState(): PlayaStatsState {
   return {
     playaInfo: null,
     playaCatalog: null,
-    playaSession: { url: null, draft: null, state: null, close: null },
+    playaSession: { url: null, namespace: null, draft: null, transport: null, state: null, close: null },
     playaStats: { latest: null, history: [] },
   };
 }
@@ -82,7 +82,7 @@ export const playaStatsFeature = definePlayerFeature({
         ...readSelection(player),
       };
       let failures: PlayaSubscription[] = [];
-      let session = createPlayaStatsState().playaSession;
+      let session = { ...createPlayaStatsState().playaSession, namespace: media.source?.namespace || null };
       let history: PlayaStatsSample[] = [];
 
       // A failed load drops the engine without an event and Playa's teardown still emits, so only the current engine
@@ -100,7 +100,9 @@ export const playaStatsFeature = definePlayerFeature({
 
       const syncSelection = () => syncCatalog(readSelection(player));
 
-      const syncTracks = (event: CatalogEvent) => syncCatalog({ tracks: toPlayaCatalogTracks(event.catalog.tracks) });
+      // The facade subscribes to the engine first, so it has applied the catalog's selection by now.
+      const syncTracks = (event: CatalogEvent) =>
+        syncCatalog({ tracks: toPlayaCatalogTracks(event.catalog.tracks), ...readSelection(player) });
 
       // Playa 0.7.0 switches renditions without subscription events, so the engine's active subscriptions are the
       // source of truth; a refusal stays listed until its track is active.
@@ -127,7 +129,14 @@ export const playaStatsFeature = definePlayerFeature({
 
       // Playa 0.7.0 announces `selectedVersion` as 0n, but its connection already holds the negotiated draft.
       const syncEstablished = (event: EstablishedEvent) => {
-        session = { ...session, draft: source.diagnosticSnapshot().connections[0]?.connection.draftVersion ?? null };
+        const connection = source.diagnosticSnapshot().connections[0]?.connection;
+        const transport = connection?.transportInfo;
+
+        session = {
+          ...session,
+          draft: connection?.draftVersion ?? null,
+          transport: transport ? { kind: transport.kind, protocol: transport.protocol } : null,
+        };
         syncSession(event);
       };
 
@@ -142,6 +151,7 @@ export const playaStatsFeature = definePlayerFeature({
         player.on('audiochange', syncSelection),
         source.on('catalog_received', syncTracks),
         source.on('catalog_updated', syncTracks),
+        source.on('selection_changed', syncSelection),
         source.on('track_subscribed', syncSubscriptions),
         source.on('track_unsubscribed', syncSubscriptions),
         source.on('track_subscribe_failed', syncFailure),
@@ -176,7 +186,7 @@ export const playaStatsFeature = definePlayerFeature({
       );
 
       syncInfo();
-      update({ playaCatalog: catalog });
+      update({ playaCatalog: catalog, playaSession: session });
     };
 
     bindPlayaEngine({ media, signal, reset: () => set(createPlayaStatsState()), observe });

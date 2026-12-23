@@ -7,6 +7,7 @@ import type { PlayaPlayer } from './playa-summary';
 
 export interface PlayaMedia {
   readonly engine: PlayaPlayer | null;
+  readonly source: OpenMoqAdapter['source'];
 }
 
 export interface PlayaEngineBinding {

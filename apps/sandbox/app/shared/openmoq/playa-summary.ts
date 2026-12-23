@@ -1,4 +1,10 @@
-import type { PlayerDiagnosticSubscription, PlayerEventMap, PlayerStats, SupportReport } from '@openmoq/player';
+import type {
+  PlayerDiagnosticConnection,
+  PlayerDiagnosticSubscription,
+  PlayerEventMap,
+  PlayerStats,
+  SupportReport,
+} from '@openmoq/player';
 import type { OpenMoqAdapter } from '@videojs/openmoq-video';
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
@@ -36,7 +42,17 @@ export interface PlayaCatalogTrack {
   packaging: CatalogTrack['packaging'];
   role?: NonNullable<CatalogTrack['role']>;
   renderGroup?: number;
+  altGroup?: number;
   isLive: boolean;
+  codec?: string;
+  bitrate?: number;
+  width?: number;
+  height?: number;
+  framerate?: number;
+  samplerate?: number;
+  channelConfig?: string;
+  lang?: string;
+  targetLatency?: number;
 }
 
 export interface PlayaSubscription {
@@ -55,7 +71,9 @@ export interface PlayaSessionClose {
 
 export interface PlayaSession {
   url: string | null;
+  namespace: string | null;
   draft: number | null;
+  transport: PlayerDiagnosticConnection['connection']['transportInfo'];
   state: 'connecting' | 'established' | 'closed' | null;
   close: PlayaSessionClose | null;
 }
@@ -95,13 +113,41 @@ export function toPlayaInfo(player: PlayaPlayer): PlayaInfo {
 }
 
 export function toPlayaCatalogTracks(tracks: readonly CatalogTrack[]): PlayaCatalogTrack[] {
-  return tracks.map(({ name, packaging, role, renderGroup, isLive }) => ({
-    name,
-    packaging,
-    ...(!isUndefined(role) && { role }),
-    ...(!isUndefined(renderGroup) && { renderGroup }),
-    isLive,
-  }));
+  return tracks.map(
+    ({
+      name,
+      packaging,
+      role,
+      renderGroup,
+      altGroup,
+      isLive,
+      codec,
+      bitrate,
+      width,
+      height,
+      framerate,
+      samplerate,
+      channelConfig,
+      lang,
+      targetLatency,
+    }) => ({
+      name,
+      packaging,
+      ...(!isUndefined(role) && { role }),
+      ...(!isUndefined(renderGroup) && { renderGroup }),
+      ...(!isUndefined(altGroup) && { altGroup }),
+      isLive,
+      ...(!isUndefined(codec) && { codec }),
+      ...(!isUndefined(bitrate) && { bitrate }),
+      ...(!isUndefined(width) && { width }),
+      ...(!isUndefined(height) && { height }),
+      ...(!isUndefined(framerate) && { framerate }),
+      ...(!isUndefined(samplerate) && { samplerate }),
+      ...(!isUndefined(channelConfig) && { channelConfig }),
+      ...(!isUndefined(lang) && { lang }),
+      ...(!isUndefined(targetLatency) && { targetLatency }),
+    })
+  );
 }
 
 export function toPlayaSubscriptions(subscriptions: readonly PlayerDiagnosticSubscription[]): PlayaSubscription[] {
@@ -127,7 +173,7 @@ export function toPlayaFailedSubscription(event: SubscribeFailedEvent): PlayaSub
 export function toPlayaSession(session: PlayaSession, event: SessionEvent): PlayaSession {
   switch (event.type) {
     case 'session_connecting':
-      return { url: event.url, draft: null, state: 'connecting', close: null };
+      return { ...session, url: event.url, draft: null, transport: null, state: 'connecting', close: null };
     case 'session_established':
       return { ...session, state: 'established' };
     case 'session_closed':
@@ -165,7 +211,7 @@ export function toPlayaStatsSample(
       totalVideoFrames: videoPlaybackQuality.totalVideoFrames,
       droppedVideoFrames: videoPlaybackQuality.droppedVideoFrames,
     }),
-    // On CMAF the `<video>` decodes, so Playa's own frame counts describe LOC only; CMAF has `videoPlaybackQuality`.
+    // On MSE the `<video>` decodes, so Playa's frame counts describe WebCodecs only; MSE has `videoPlaybackQuality`.
     // Playa 0.7.0 reports buffer depths and `framesDropped` as fixed zeros; the stats report (#41) brings them back.
     ...(activeMediaType === 'canvas' && {
       framesDecoded: stats.framesDecoded,
