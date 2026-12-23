@@ -1,8 +1,14 @@
 import { isNil, isUndefined } from '@videojs/utils/predicate';
 
-import type { PlayaDebugRow } from './playa-catalog-view';
 import type { PlayaCatalog, PlayaStatsState } from './playa-stats';
 import type { PlayaCatalogTrack, PlayaInfo, PlayaSession } from './playa-summary';
+
+export interface PlayaDiagnostic {
+  id: string;
+  label: string;
+  value: string;
+  copy?: boolean | undefined;
+}
 
 export interface PlayaMediaStats {
   bytesLoaded: number | undefined;
@@ -15,9 +21,9 @@ export function toPlayaDiagnostics({
   playaInfo,
   playaSession,
   playaCatalog,
-}: Pick<PlayaStatsState, 'playaInfo' | 'playaSession' | 'playaCatalog'>): PlayaDebugRow[] {
+}: Pick<PlayaStatsState, 'playaInfo' | 'playaSession' | 'playaCatalog'>): PlayaDiagnostic[] {
   const { url, namespace, draft, transport, state, close } = playaSession;
-  const rows: PlayaDebugRow[] = [];
+  const rows: PlayaDiagnostic[] = [];
 
   if (url) rows.push({ id: 'relay', label: 'Relay', value: formatRelay(url), copy: true });
 
