@@ -23,7 +23,7 @@ import {
 
 const PLAYA_STATS_INTERVAL = 1_000;
 
-export interface PlayaCatalog {
+interface PlayaCatalog {
   tracks: PlayaCatalogTrack[];
   subscriptions: PlayaSubscription[];
   levels: PlayaPlayer['levels'][number][];
@@ -33,12 +33,12 @@ export interface PlayaCatalog {
   currentAudioTrack: number;
 }
 
-export interface PlayaStats {
+interface PlayaStats {
   latest: PlayaStatsSample | null;
   history: PlayaStatsSample[];
 }
 
-export interface PlayaStatsState {
+interface PlayaStatsState {
   playaInfo: PlayaInfo | null;
   playaCatalog: PlayaCatalog | null;
   playaSession: PlayaSession;
