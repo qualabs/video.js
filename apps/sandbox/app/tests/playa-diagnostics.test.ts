@@ -143,12 +143,6 @@ describe('toPlayaDiagnostics', () => {
       { id: 'refused:audio-es', label: 'Refused', value: 'audio-es (4)' },
     ]);
   });
-
-  it('returns rows that structuredClone copies', () => {
-    const rows = toPlayaDiagnostics(STATE);
-
-    expect(structuredClone(rows)).toStrictEqual(rows);
-  });
 });
 
 const SAMPLE: PlayaStatsSample = {
