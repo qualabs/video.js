@@ -1,5 +1,13 @@
-import { type Level, Player, type PlayerEventMap, type PlayerOptions, type VideoPresentation } from '@openmoq/playa';
+import {
+  type Level,
+  Player,
+  PlayerErrorCode,
+  type PlayerEventMap,
+  type PlayerOptions,
+  type VideoPresentation,
+} from '@openmoq/playa';
 import { isMediaVolumeCapable, MediaError, MediaReadyState } from '@videojs/media';
+import { createTimeRange } from '@videojs/media/dom';
 import { createPublicPromise, noop, type PublicPromise } from '@videojs/utils/function';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -43,12 +51,18 @@ type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
 const adapters: OpenMoqAdapter[] = [];
 
+// jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
+beforeEach(() => {
+  vi.spyOn(Player, 'checkSupport').mockReturnValue({ ...Player.checkSupport(), supported: true });
+});
+
 afterEach(() => {
   for (const media of adapters.splice(0)) media.destroy();
 
   playerOptions.length = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Mirrors the host template: the canvas Playa may draw into sits beside the video. */
@@ -145,8 +159,10 @@ async function loadMetadata(media: OpenMoqAdapter, emit: ReturnType<typeof stubP
   media.source = SOURCE;
   await nextEvent(media, 'loadstart');
 
+  const isLive = media.engine?.videoGroups[0]?.tracks[0]?.isLive !== false;
+
   emit('statechange', { state: 'loading' });
-  emit('ready', { levels: [], audioTracks: [] });
+  emit('ready', { isLive, levels: [], audioTracks: [] });
 }
 
 /** Plays a loaded live stream from 12.5 s and pauses it, with Playa's state order. */
@@ -156,6 +172,7 @@ async function playThenPause(media: OpenMoqAdapter, emit: ReturnType<typeof stub
   vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
   state.mockReturnValue('paused');
   emit('statechange', { state: 'paused' });
@@ -174,9 +191,49 @@ async function startPlaying(
   vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
   await loadMetadata(media, emit);
   emit('statechange', { state: 'playing' });
+  emit('play', {});
   emit('playing', {});
 
   return { state, currentTime };
+}
+
+/** Playa's media timeline from its oldest entry to its newest, in ms; the newest is where `startPlaying` plays from. */
+function stubTimeline({ startMs = 2_500, endMs = 12_500 } = {}) {
+  const seekable = vi.spyOn(Player.prototype, 'seekable', 'get').mockReturnValue(true);
+  const seekableStart = vi.spyOn(Player.prototype, 'seekableStart', 'get').mockReturnValue(startMs);
+  const duration = vi.spyOn(Player.prototype, 'duration', 'get').mockReturnValue(endMs);
+
+  return { seekable, seekableStart, duration };
+}
+
+/** Playa's seek: admitted, then announced; `seeked` follows once the output lands. */
+function stubSeek(emit: ReturnType<typeof stubPlaya>) {
+  return vi.spyOn(Player.prototype, 'seek').mockImplementation(async (timeMs) => {
+    emit('seeking', { targetTime: timeMs });
+  });
+}
+
+/** Playa's jump, only while playing: `seeking` at once, then `seeked` at once on LOC or once the video lands on CMAF. */
+function stubJump(emit: ReturnType<typeof stubPlaya>, { lands = true, jumps = true } = {}) {
+  return vi.spyOn(Player.prototype, 'jumpToLive').mockImplementation(function (this: Player) {
+    if (!jumps || this.state !== 'playing') return false;
+
+    emit('seeking', { targetTime: 12_500 });
+
+    if (lands) emit('seeked', { currentTime: 12_500 });
+
+    return true;
+  });
+}
+
+function timeRanges(ranges: { length: number; start(index: number): number; end(index: number): number }) {
+  return Array.from({ length: ranges.length }, (_, index) => [ranges.start(index), ranges.end(index)]);
+}
+
+function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST): void {
+  vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
+  emit('error', { severity: 'fatal', code, message: 'playa failure' });
+  emit('statechange', { state: 'error' });
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -284,7 +341,7 @@ describe('OpenMoqAdapter', () => {
       media.load();
       await nextEvent(media, 'loadstart');
       emit('statechange', { state: 'loading' });
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(media.error).toBeNull();
       expect(video.hidden).toBe(true);
@@ -483,7 +540,7 @@ describe('OpenMoqAdapter', () => {
   });
 
   describe('error', () => {
-    it('reports a failed load as a fatal network error', async () => {
+    it('reports a failed load as a fatal network error with its default message', async () => {
       const media = setup();
       const onError = vi.fn();
 
@@ -492,7 +549,12 @@ describe('OpenMoqAdapter', () => {
       await flush();
 
       expect(onError).toHaveBeenCalledOnce();
-      expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_NETWORK, fatal: true });
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_NETWORK,
+        fatal: true,
+        message: MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK],
+      });
+      expect(media.error?.data).toEqual({ cause: expect.any(Error) });
     });
 
     it('clears for a new source and reports its failure again', async () => {
@@ -558,7 +620,7 @@ describe('OpenMoqAdapter', () => {
 
       emit('statechange', { state: 'loading' });
       // Playa announces the levels right after `ready`, in the same call.
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
       emit('levelsloaded', { levels: [level(0, 'video-720p')] });
       loads[0]!.reject(new Error('Player destroyed'));
       await flush();
@@ -576,10 +638,10 @@ describe('OpenMoqAdapter', () => {
       expect(player?.state).toBe('idle');
       expect(media.currentSrc).toBe(SOURCE.url);
       expect(media.target!.hidden).toBe(false);
-      await expect(media.play()).resolves.toBeUndefined();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
     });
 
-    it('fails a switch to LOC video without a canvas the same way', async () => {
+    it('fails a switch to LOC video without a canvas the same way, and leaves paused false', async () => {
       const emit = stubPlaya();
       const media = setup({ canvas: false });
       const onError = vi.fn();
@@ -588,7 +650,7 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
       media.addEventListener('error', onError);
-      await loadMetadata(media, emit);
+      await startPlaying(media, emit);
 
       expect(media.error).toBeNull();
 
@@ -598,6 +660,7 @@ describe('OpenMoqAdapter', () => {
       expect(onError).toHaveBeenCalledOnce();
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, fatal: true });
       expect(media.engine).toBeNull();
+      expect(media.paused).toBe(false);
     });
 
     it('keeps the fatal error Playa reported for the failed load', async () => {
@@ -609,13 +672,328 @@ describe('OpenMoqAdapter', () => {
       media.addEventListener('error', onError);
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
       emit('error', { severity: 'fatal', code: 1, message: 'Catalog subscription refused' });
       loads[0]!.reject(new Error('Catalog subscription refused'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
       await flush();
 
       expect(onError).toHaveBeenCalledOnce();
       expect(media.engine).toBeNull();
       expect(media.error).toMatchObject({ code: MediaError.MEDIA_ERR_CUSTOM, data: { playaErrorCode: 1 } });
+    });
+
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST, MediaError.MEDIA_ERR_NETWORK],
+      ['LOAD_FAILED', PlayerErrorCode.LOAD_FAILED, MediaError.MEDIA_ERR_NETWORK],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR, MediaError.MEDIA_ERR_DECODE],
+      ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE, MediaError.MEDIA_ERR_DECODE],
+      ['CATALOG_LOAD_FAILED', PlayerErrorCode.CATALOG_LOAD_FAILED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['ALL_TRACKS_REFUSED', PlayerErrorCode.ALL_TRACKS_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['SEEK_FAILED', PlayerErrorCode.SEEK_FAILED, MediaError.MEDIA_ERR_NETWORK],
+      ['SELECTION_FAILED', PlayerErrorCode.SELECTION_FAILED, MediaError.MEDIA_ERR_CUSTOM],
+    ])('reports a fatal %s as MediaError code %i', async (_name, playaErrorCode, code) => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: playaErrorCode, message: 'playa failure' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(onError.mock.calls[0]?.[0]).toMatchObject({ error: media.error, message: media.error?.message });
+      expect(media.error).toMatchObject({ code, fatal: true, data: { playaErrorCode, message: 'playa failure' } });
+    });
+
+    it("shows the default message of the mapped code instead of playa's", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.CONNECTION_LOST, message: 'playa failure' });
+
+      expect(media.error?.message).toBe(MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK]);
+    });
+
+    it("warns with playa's code and message", async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'catalog refused' });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('0x1302: catalog refused'));
+    });
+
+    it("reports an unknown fatal code as a custom error with playa's message", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: 0x1fff, message: 'playa failure' });
+
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_CUSTOM,
+        fatal: true,
+        message: 'playa failure',
+        data: { playaErrorCode: 0x1fff, message: 'playa failure' },
+      });
+    });
+
+    it('ignores a recoverable error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'track refused' });
+
+      expect(media.error).toBeNull();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the first fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await loadMetadata(media, emit);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.CONNECTION_LOST, message: 'connection lost' });
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.VIDEO_DECODE_ERROR, message: 'decode failed' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_NETWORK);
+    });
+
+    it('reports a refused catalog, which playa announces after load resolves, as source not supported', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.SUBSCRIPTION_REFUSED, message: 'catalog refused' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+    });
+
+    it('keeps a catalog subscription that failed to send, which playa announces before it rejects the load', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      vi.spyOn(Player.prototype, 'load').mockImplementation(async () => {
+        emit('error', { severity: 'fatal', code: PlayerErrorCode.CATALOG_LOAD_FAILED, message: 'catalog not sent' });
+        throw new Error('catalog not sent');
+      });
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+        data: { playaErrorCode: PlayerErrorCode.CATALOG_LOAD_FAILED },
+      });
+    });
+
+    it('fails an unsupported browser before building a Player', async () => {
+      const media = setup();
+      const loadstart = vi.fn();
+      const onError = vi.fn();
+
+      const support = { ...Player.checkSupport(), supported: false, reason: 'No decoder available' };
+
+      vi.spyOn(Player, 'checkSupport').mockReturnValue(support);
+      media.addEventListener('loadstart', loadstart);
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await flush();
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+        fatal: true,
+        message: MediaError.defaultMessages[MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+        data: { support },
+      });
+      expect(loadstart).not.toHaveBeenCalled();
+      expect(media.engine).toBeNull();
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+    });
+
+    it.each([
+      { page: 'without WebTransport', webTransport: false, secure: true },
+      { page: 'on an insecure page', webTransport: true, secure: false },
+    ])(
+      'fails a browser $page as source not supported, though it has WebSocket and a decoder',
+      async ({ webTransport, secure }) => {
+        vi.mocked(Player.checkSupport).mockRestore();
+        vi.stubGlobal('VideoDecoder', class {});
+        vi.stubGlobal('WebTransport', webTransport ? class {} : undefined);
+        vi.stubGlobal('isSecureContext', secure);
+
+        const media = setup();
+        const loadstart = vi.fn();
+
+        media.addEventListener('loadstart', loadstart);
+        media.source = SOURCE;
+        await flush();
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+          fatal: true,
+          data: {
+            support: {
+              supported: false,
+              transport: 'websocket',
+              decoder: 'webcodecs',
+            },
+          },
+        });
+        expect(loadstart).not.toHaveBeenCalled();
+        expect(media.engine).toBeNull();
+      }
+    );
+
+    it('ends the seek with seeked on a recoverable SEEK_FAILED, as Playa plays on', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+
+      expect(media.seeking).toBe(true);
+
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      await nextEvent(media, 'seeked');
+
+      expect(media.seeking).toBe(false);
+      expect(media.error).toBeNull();
+    });
+
+    it('fires one seeked when Playa reports the failed seek more than once', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      await flush();
+
+      expect(media.seeking).toBe(true);
+
+      const events = recordEvents(media, ['seeked']);
+
+      for (let i = 0; i < 3; i++) {
+        emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      }
+
+      await flush();
+
+      expect(events).toEqual(['seeked']);
+    });
+
+    it('ignores SEEK_FAILED once the seek has landed', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      emit('seeked', { currentTime: 5_000 });
+      await nextEvent(media, 'seeked');
+
+      const events = recordEvents(media, ['seeked']);
+
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      await flush();
+
+      expect(events).toEqual([]);
+    });
+
+    it('fires one seeked when a landed seek fails while a later seek prepares', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      emit('seeked', { currentTime: 5_000 });
+      await nextEvent(media, 'seeked');
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 4;
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      emit('seeked', { currentTime: 4_000 });
+      await flush();
+
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('fires no seeked for a SEEK_FAILED of a source replaced before it settles', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+
+      const events = recordEvents(media, ['seeked']);
+
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      media.load();
+      await flush();
+
+      expect(events).toEqual([]);
+    });
+
+    it('ends the seek on a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+
+      expect(media.seeking).toBe(true);
+
+      emit('error', { severity: 'fatal', code: 1, message: 'Session lost' });
+
+      expect(media.seeking).toBe(false);
+      expect(media.error).toMatchObject({ data: { playaErrorCode: 1 } });
+    });
+
+    it('keeps the seek going through any other recoverable error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      stubSeek(emit);
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      emit('error', { severity: 'recoverable', code: PlayerErrorCode.REQUEST_FAILED, message: 'Retrying' });
+      await flush();
+
+      expect(media.seeking).toBe(true);
+      expect(media.error).toBeNull();
     });
   });
 
@@ -649,14 +1027,15 @@ describe('OpenMoqAdapter', () => {
     });
 
     it.each([
-      { from: 'playing', events: ['timeupdate', 'pause', 'ended'] },
-      { from: 'paused', events: ['timeupdate', 'ended'] },
-    ] as const)('has no live edge once Playa ends while $from', async ({ from, events: expected }) => {
+      { from: 'playing', event: 'play', events: ['timeupdate', 'pause', 'ended'] },
+      { from: 'paused', event: 'pause', events: ['timeupdate', 'ended'] },
+    ] as const)('has no live edge once Playa ends while $from', async ({ from, event, events: expected }) => {
       const emit = stubPlaya();
       const media = setup();
 
       await loadMetadata(media, emit);
       emit('statechange', { state: from });
+      emit(event, {});
 
       const events = recordEvents(media, ['timeupdate', 'pause', 'ended']);
 
@@ -664,6 +1043,7 @@ describe('OpenMoqAdapter', () => {
       emit('ended', {});
 
       expect(events).toEqual(expected);
+      expect(media.paused).toBe(true);
       expect(liveValues(media)).toEqual({
         streamType: 'live',
         duration: Number.POSITIVE_INFINITY,
@@ -680,7 +1060,7 @@ describe('OpenMoqAdapter', () => {
 
       const events = recordEvents(media, LIVE_EVENTS);
 
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(events).toEqual([]);
     });
@@ -711,6 +1091,82 @@ describe('OpenMoqAdapter', () => {
 
       expect(events).toEqual(['streamtypechange', 'targetlivewindowchange']);
       expect(liveValues(media)).toEqual(UNKNOWN_LIVE_VALUES);
+    });
+  });
+
+  describe('targetLiveWindow', () => {
+    it('is Infinity on live once Playa has a media timeline to seek in', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      await loadMetadata(media, emit);
+
+      expect(media.targetLiveWindow).toBe(Number.POSITIVE_INFINITY);
+    });
+
+    it.each([
+      { missing: 'a covering timeline', stub: () => stubTimeline().seekable.mockReturnValue(false) },
+      { missing: 'a timeline start', stub: () => stubTimeline().seekableStart.mockReturnValue(undefined) },
+      { missing: 'a duration', stub: () => stubTimeline().duration.mockReturnValue(undefined) },
+    ])('stays 0 without $missing', async ({ stub }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stub();
+      await loadMetadata(media, emit);
+
+      expect(media.targetLiveWindow).toBe(0);
+    });
+
+    it("changes as Playa's window opens with its newest entry and is lost on a later tick", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['targetlivewindowchange']);
+      const { seekable } = stubTimeline();
+
+      emit('durationchange', { duration: 12_500 });
+
+      expect(media.targetLiveWindow).toBe(Number.POSITIVE_INFINITY);
+
+      seekable.mockReturnValue(false);
+      now.mockReturnValue(4_000);
+      vi.advanceTimersByTime(1_000);
+
+      expect(media.targetLiveWindow).toBe(0);
+      expect(timeRanges(media.seekable)).toEqual([[15.5, 15.5]]);
+      expect(media.liveEdgeStart).toBe(15.5);
+      expect(events).toEqual(['targetlivewindowchange', 'targetlivewindowchange']);
+    });
+    it('stays Infinity, with an empty window at the newest entry, when the start passes a timeline that stops arriving', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const { seekableStart } = stubTimeline();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['targetlivewindowchange']);
+
+      seekableStart.mockReturnValue(undefined);
+      vi.advanceTimersByTime(30_000);
+
+      expect(media.targetLiveWindow).toBe(Number.POSITIVE_INFINITY);
+      expect(timeRanges(media.seekable)).toEqual([[12.5, 12.5]]);
+      expect(media.liveEdgeStart).toBe(12.5);
+      expect(events).toEqual([]);
+
+      seekableStart.mockReturnValue(4_500);
+      vi.advanceTimersByTime(1_000);
+
+      expect(timeRanges(media.seekable)).toEqual([[4.5, 12.5]]);
     });
   });
 
@@ -781,12 +1237,14 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
 
       expect(media.liveEdgeStart).toBe(15.5);
 
       currentTime.mockReturnValue(13_000);
+      emit('pause', {});
       emit('play', {});
 
       expect(media.liveEdgeStart).toBe(15.5);
@@ -801,8 +1259,10 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
+      emit('pause', {});
       emit('play', {});
       now.mockReturnValue(5_000);
 
@@ -836,14 +1296,46 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(12_500);
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
       await loadMetadata(media, emit);
+      emit('play', {});
       emit('playing', {});
       now.mockReturnValue(4_000);
       media.load();
       await nextEvent(media, 'loadstart');
       emit('statechange', { state: 'loading' });
-      emit('ready', { levels: [], audioTracks: [] });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
 
       expect(media.liveEdgeStart).toBe(12.5);
+    });
+
+    it("is Playa's newest timeline entry with a media timeline, not the wall-time estimate", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const { duration } = stubTimeline();
+
+      await startPlaying(media, emit);
+      now.mockReturnValue(4_000);
+
+      expect(media.liveEdgeStart).toBe(12.5);
+
+      duration.mockReturnValue(13_500);
+
+      expect(media.liveEdgeStart).toBe(13.5);
+    });
+
+    it("follows Playa's newest timeline entry while paused, with the end of seekable", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const { duration } = stubTimeline();
+
+      await playThenPause(media, emit);
+      duration.mockReturnValue(72_500);
+      vi.advanceTimersByTime(1_000);
+
+      expect(media.liveEdgeStart).toBe(72.5);
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 72.5]]);
     });
   });
 
@@ -864,6 +1356,506 @@ describe('OpenMoqAdapter', () => {
     });
   });
 
+  describe('seekable', () => {
+    it('is empty before metadata and on demand', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([ON_DEMAND_TRACK]);
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      expect(media.seekable.length).toBe(0);
+
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: false, levels: [], audioTracks: [] });
+
+      expect(media.streamType).toBe('on-demand');
+      expect(media.seekable.length).toBe(0);
+    });
+
+    it('is the live edge alone, moved only by progress', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      expect(timeRanges(media.seekable)).toEqual([[12.5, 12.5]]);
+
+      vi.advanceTimersByTime(1_500);
+
+      expect(timeRanges(media.seekable)).toEqual([[13.5, 13.5]]);
+      expect(media.liveEdgeStart).toBe(14);
+    });
+
+    it("spans Playa's media timeline from its oldest entry to its newest", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubTimeline();
+      await startPlaying(media, emit);
+
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 12.5]]);
+    });
+
+    it("moves its end with Playa's newest entry, with a progress", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const { duration } = stubTimeline();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['progress']);
+
+      duration.mockReturnValue(13_500);
+
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 12.5]]);
+
+      emit('durationchange', { duration: 13_500 });
+
+      expect(timeRanges(media.seekable)).toEqual([[2.5, 13.5]]);
+      expect(events).toEqual(['progress']);
+    });
+
+    it.each(['ended', 'source cleared', 'detached'] as const)('is empty once %s, with a progress', async (reset) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['progress']);
+
+      if (reset === 'ended') emit('statechange', { state: 'ended' });
+      else if (reset === 'source cleared') media.source = null;
+      else media.detach();
+
+      expect(media.seekable.length).toBe(0);
+      expect(events).toEqual(['progress']);
+    });
+  });
+
+  describe('buffered', () => {
+    it("is the video's buffer on CMAF, moved onto Playa's time", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      const video = media.target!;
+
+      vi.spyOn(video, 'currentTime', 'get').mockReturnValue(2.5);
+      vi.spyOn(video, 'buffered', 'get').mockReturnValue(createTimeRange(1, 4));
+
+      expect(timeRanges(media.buffered)).toEqual([[11, 14]]);
+    });
+
+    it('is empty on LOC', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+
+      expect(media.buffered.length).toBe(0);
+    });
+  });
+
+  describe('currentTime', () => {
+    it('jumps to live for a seek to the end of seekable, with the seeked of the jump', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(jump).toHaveBeenCalledOnce();
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('is seeking from the jump until the video lands', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubJump(emit, { lands: false });
+      await startPlaying(media, emit);
+      media.currentTime = media.seekable.end(0);
+
+      expect(media.seeking).toBe(true);
+
+      emit('seeked', { currentTime: 20_000 });
+      await nextEvent(media, 'seeked');
+
+      expect(media.seeking).toBe(false);
+    });
+
+    it('jumps for a seek past the end, as for one to it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+
+      await startPlaying(media, emit);
+      media.currentTime = media.seekable.end(0) + 10;
+
+      expect(jump).toHaveBeenCalledOnce();
+    });
+
+    it('settles in place for a seek short of the end', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const jump = stubJump(emit);
+      const seek = vi.spyOn(Player.prototype, 'seek').mockResolvedValue();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0) - 0.5;
+      await nextEvent(media, 'seeked');
+
+      expect(jump).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(media.currentTime).toBe(12.5);
+    });
+
+    it('settles in place when Playa has nothing newer to jump to', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('restarts the live edge from a LOC jump, whose playback position does not move', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+
+      stubJump(emit);
+      await startPlaying(media, emit, 'canvas');
+      now.mockReturnValue(9_000);
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(media.liveEdgeStart).toBe(12.5);
+    });
+
+    it('keeps the live edge on a CMAF jump', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+
+      stubJump(emit);
+      await startPlaying(media, emit);
+      now.mockReturnValue(9_000);
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(media.liveEdgeStart).toBe(20.5);
+    });
+
+    it('settles in place for a seek to live while paused, without starting playback', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const play = vi.spyOn(Player.prototype, 'play');
+
+      stubJump(emit);
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(play).not.toHaveBeenCalled();
+      expect(media.paused).toBe(true);
+    });
+
+    it.each([false, true])(
+      'settles in place for a seek or a seek to live after a fatal error, keeping paused %s',
+      async (paused) => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubTimeline();
+        stubJump(emit);
+        await startPlaying(media, emit);
+        media.currentTime = 5;
+        emit('seeked', { currentTime: 5_000 });
+        await nextEvent(media, 'seeked');
+        failPlaya(emit);
+        seek.mockRejectedValue(new Error('Cannot seek in state error; expected playing or paused'));
+
+        if (paused) media.pause();
+
+        const events = recordEvents(media, ['seeking', 'seeked', 'play', 'pause']);
+
+        media.currentTime = 8;
+        await nextEvent(media, 'seeked');
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+
+        expect(events).toEqual(['seeking', 'seeked', 'seeking', 'seeked']);
+        expect(media.paused).toBe(paused);
+        expect(media.seeking).toBe(false);
+      }
+    );
+
+    it('seeks Playa to the target in ms within its media timeline', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const jump = stubJump(emit);
+
+      stubTimeline();
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+
+      expect(seek).toHaveBeenCalledExactlyOnceWith(5_000);
+      expect(jump).not.toHaveBeenCalled();
+      expect(media.seeking).toBe(true);
+
+      emit('seeked', { currentTime: 5_000 });
+      await nextEvent(media, 'seeked');
+
+      expect(media.seeking).toBe(false);
+    });
+
+    it('seeks to the start of the media timeline for a target before it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      await startPlaying(media, emit);
+      media.currentTime = 0;
+
+      expect(seek).toHaveBeenCalledExactlyOnceWith(2_500);
+    });
+
+    it('jumps to live for a seek to the end of a media timeline', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const jump = stubJump(emit);
+
+      stubTimeline();
+      await startPlaying(media, emit);
+      media.currentTime = media.seekable.end(0);
+
+      expect(jump).toHaveBeenCalledOnce();
+      expect(seek).not.toHaveBeenCalled();
+    });
+
+    it("returns to live by seeking to Playa's newest entry once it has seeked, as Playa then refuses to jump", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const { duration } = stubTimeline();
+
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      await flush();
+      duration.mockReturnValue(13_000);
+      media.currentTime = media.seekable.end(0);
+
+      expect(seek).toHaveBeenLastCalledWith(13_000);
+    });
+
+    it("seeks to Playa's current newest entry for a seek to live while paused", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const { duration } = stubTimeline();
+
+      stubJump(emit, { jumps: false });
+
+      const { state } = await startPlaying(media, emit);
+
+      media.currentTime = 5;
+      await vi.advanceTimersByTimeAsync(0);
+      state.mockReturnValue('paused');
+      emit('statechange', { state: 'paused' });
+      emit('pause', {});
+      duration.mockReturnValue(42_500);
+      vi.advanceTimersByTime(1_000);
+      media.currentTime = media.seekable.end(0);
+
+      expect(seek).toHaveBeenLastCalledWith(42_500);
+    });
+
+    it('jumps to live for any seek while the media timeline has lost its start', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+      const jump = stubJump(emit);
+      const { seekableStart } = stubTimeline();
+
+      await startPlaying(media, emit);
+      seekableStart.mockReturnValue(undefined);
+      emit('durationchange', { duration: 12_500 });
+      media.currentTime = 5;
+
+      expect(jump).toHaveBeenCalledOnce();
+      expect(seek).not.toHaveBeenCalled();
+    });
+
+    it('settles in place for a seek to the end of a media timeline that Playa refuses before any seek', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(seek).not.toHaveBeenCalled();
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it('settles in place when Playa refuses a seek within its media timeline, which then does not count as one', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = vi.spyOn(Player.prototype, 'seek').mockRejectedValue(new RangeError('Before the first sample'));
+
+      stubTimeline();
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 5;
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(media.seeking).toBe(false);
+
+      media.currentTime = media.seekable.end(0);
+
+      expect(seek).toHaveBeenCalledOnce();
+    });
+
+    it('ends a seek Playa announced and then refused, with one seeking and one seeked', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      vi.spyOn(Player.prototype, 'seek').mockImplementation(async (timeMs) => {
+        emit('seeking', { targetTime: timeMs });
+        throw new RangeError('Before the first sample');
+      });
+      stubTimeline();
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 5;
+
+      expect(media.seeking).toBe(true);
+
+      await nextEvent(media, 'seeked');
+
+      expect(events).toEqual(['seeking', 'seeked']);
+      expect(media.seeking).toBe(false);
+    });
+
+    it('keeps a pending seek until it lands when Playa refuses a later one without announcing it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      media.currentTime = 5;
+      seek.mockRejectedValueOnce(new RangeError('Before the first sample'));
+      media.currentTime = 4;
+      await flush();
+
+      expect(media.seeking).toBe(true);
+
+      emit('seeked', { currentTime: 5_000 });
+      await flush();
+
+      expect(media.seeking).toBe(false);
+      expect(events).toEqual(['seeking', 'seeked']);
+    });
+
+    it.each([
+      { outcome: 'admits', settle: (seek: PublicPromise<void>) => seek.resolve() },
+      { outcome: 'refuses', settle: (seek: PublicPromise<void>) => seek.reject(new RangeError('Gone')) },
+    ])('ignores a seek the previous source $outcome after a reload', async ({ settle }) => {
+      const emit = stubPlaya();
+      const media = setup();
+      const pending = createPublicPromise<void>();
+      const seek = vi.spyOn(Player.prototype, 'seek').mockReturnValue(pending);
+
+      stubTimeline();
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      media.load();
+      await nextEvent(media, 'loadstart');
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
+
+      const events = recordEvents(media, ['seeking', 'seeked']);
+
+      settle(pending);
+      await flush();
+
+      expect(events).toEqual([]);
+
+      media.currentTime = media.seekable.end(0);
+      await nextEvent(media, 'seeked');
+
+      expect(seek).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a seek of the previous source when returning to live', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const seek = stubSeek(emit);
+
+      stubTimeline();
+      stubJump(emit, { jumps: false });
+      await startPlaying(media, emit);
+      media.currentTime = 5;
+      await flush();
+      media.load();
+      await nextEvent(media, 'loadstart');
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: true, levels: [], audioTracks: [] });
+      media.currentTime = media.seekable.end(0);
+
+      expect(seek).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('play', () => {
     beforeEach(() => {
       vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
@@ -877,12 +1869,15 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.source = { ...SOURCE, url: OTHER_URL };
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       await expect(playing).rejects.toBeInstanceOf(DOMException);
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('does not start the new source until play is called again', async () => {
@@ -940,6 +1935,51 @@ describe('OpenMoqAdapter', () => {
       expect(play).not.toHaveBeenCalled();
     });
 
+    it('rejects a pending play with NotSupportedError when the load fails, which reports a network error', async () => {
+      const loads = deferLoads();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      const playing = media.play();
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_NETWORK);
+      expect(media.paused).toBe(true);
+    });
+
+    it('plays the reload an error listener starts when the load fails', async () => {
+      const loads = deferLoads();
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+      const media = setup();
+      let playing: Promise<void> | undefined;
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      media.addEventListener(
+        'error',
+        () => {
+          media.load();
+          playing = media.play();
+        },
+        { once: true }
+      );
+
+      loads[0]!.reject(new Error('Relay unreachable'));
+      await nextEvent(media, 'loadstart');
+      loads[1]!.resolve();
+
+      await expect(playing).resolves.toBeUndefined();
+      expect(play).toHaveBeenCalledOnce();
+      expect(media.error).toBeNull();
+    });
+
     it('plays the source it was called for once it loads', async () => {
       const loads = deferLoads();
       const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
@@ -970,6 +2010,249 @@ describe('OpenMoqAdapter', () => {
 
       expect(events).toEqual(['play', 'playing']);
     });
+
+    describe('after a pause', () => {
+      /** Playa's `play()`, which reports the change to `playing` at once. */
+      function stubPlay(emit: ReturnType<typeof stubPlaya>) {
+        return vi.spyOn(Player.prototype, 'play').mockImplementation(() => {
+          vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+          emit('statechange', { state: 'playing' });
+          emit('play', {});
+        });
+      }
+
+      function pauseAgain(emit: ReturnType<typeof stubPlaya>): void {
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('paused');
+        emit('statechange', { state: 'paused' });
+        emit('pause', {});
+      }
+
+      function failSeek(emit: ReturnType<typeof stubPlaya>): void {
+        emit('error', { severity: 'recoverable', code: PlayerErrorCode.SEEK_FAILED, message: 'Seek failed' });
+      }
+
+      it('seeks Playa to where it paused before resuming, with a media timeline', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+        const play = stubPlay(emit);
+
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+
+        const events = recordEvents(media, ['seeking', 'seeked']);
+
+        await media.play();
+        emit('seeked', { currentTime: 12_500 });
+        await nextEvent(media, 'seeked');
+
+        expect(seek).toHaveBeenCalledExactlyOnceWith(12_500);
+        expect(seek.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]!);
+        expect(events).toEqual(['seeking', 'seeked']);
+      });
+
+      it('seeks to the start of the media timeline when it has passed where it paused', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubTimeline({ startMs: 20_000, endMs: 42_500 });
+        await playThenPause(media, emit);
+        await media.play();
+
+        expect(seek).toHaveBeenCalledExactlyOnceWith(20_000);
+      });
+
+      it('resumes without a seek when there is no media timeline, as Playa resumes at live', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+        const play = stubPlay(emit);
+
+        await playThenPause(media, emit);
+        await media.play();
+
+        expect(seek).not.toHaveBeenCalled();
+        expect(play).toHaveBeenCalledOnce();
+      });
+
+      it('resumes without a seek once it has seeked, as Playa then resumes where it paused', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubTimeline();
+        await startPlaying(media, emit);
+        media.currentTime = 5;
+        emit('seeked', { currentTime: 5_000 });
+        await nextEvent(media, 'seeked');
+        pauseAgain(emit);
+        await media.play();
+
+        expect(seek).toHaveBeenCalledExactlyOnceWith(5_000);
+      });
+
+      it('keeps a seek to live made while paused after the first resume', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubJump(emit, { jumps: false });
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        await media.play();
+        emit('seeked', { currentTime: 12_500 });
+        await nextEvent(media, 'seeked');
+        pauseAgain(emit);
+        media.currentTime = media.seekable.end(0);
+        emit('seeked', { currentTime: 42_500 });
+        await nextEvent(media, 'seeked');
+        await media.play();
+
+        expect(seek.mock.calls).toEqual([[12_500], [42_500]]);
+      });
+
+      it('seeks to the newest entry when Playa fails to seek to where it paused', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+        const jump = stubJump(emit);
+
+        stubPlay(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+
+        const events = recordEvents(media, ['seeking', 'seeked']);
+
+        await media.play();
+        failSeek(emit);
+        await flush();
+        emit('seeked', { currentTime: 42_500 });
+        await nextEvent(media, 'seeked');
+
+        expect(seek.mock.calls).toEqual([[12_500], [42_500]]);
+        expect(jump).not.toHaveBeenCalled();
+        expect(events).toEqual(['seeking', 'seeked', 'seeking', 'seeked']);
+      });
+
+      it('seeks no further when the seek to the newest entry fails too', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        await media.play();
+        failSeek(emit);
+        await flush();
+        failSeek(emit);
+        await flush();
+
+        expect(seek).toHaveBeenCalledTimes(2);
+        expect(media.seeking).toBe(false);
+      });
+
+      it('seeks no further when a seek other than the resume fails', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        await media.play();
+        emit('seeked', { currentTime: 12_500 });
+        await nextEvent(media, 'seeked');
+        media.currentTime = 5;
+        failSeek(emit);
+        await flush();
+
+        expect(seek.mock.calls).toEqual([[12_500], [5_000]]);
+      });
+
+      it('resumes at live without a seek after a seek to live made while paused before any seek', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+        const play = stubPlay(emit);
+
+        stubJump(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+        await media.play();
+
+        expect(seek).not.toHaveBeenCalled();
+        expect(play).toHaveBeenCalledOnce();
+      });
+
+      it('resumes in place on the next play after the one that went live', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubJump(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+        await media.play();
+        pauseAgain(emit);
+        await media.play();
+
+        expect(seek).toHaveBeenCalledExactlyOnceWith(12_500);
+      });
+
+      it('forgets a seek to live made while paused on a later currentTime write', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubJump(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+        seek.mockRejectedValueOnce(new Error('Seek admission was superseded'));
+        media.currentTime = 5;
+        await nextEvent(media, 'seeked');
+        await media.play();
+
+        expect(seek.mock.calls).toEqual([[5_000], [12_500]]);
+      });
+
+      it('forgets a seek to live made while paused when the source reloads', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const seek = stubSeek(emit);
+
+        stubPlay(emit);
+        stubJump(emit);
+        stubTimeline({ endMs: 42_500 });
+        await playThenPause(media, emit);
+        media.currentTime = media.seekable.end(0);
+        await nextEvent(media, 'seeked');
+        media.load();
+        await nextEvent(media, 'loadstart');
+        emit('statechange', { state: 'loading' });
+        emit('ready', { isLive: true, levels: [], audioTracks: [] });
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+        emit('statechange', { state: 'playing' });
+        emit('play', {});
+        emit('playing', {});
+        pauseAgain(emit);
+        await media.play();
+
+        expect(seek).toHaveBeenCalledExactlyOnceWith(12_500);
+      });
+    });
   });
 
   describe('pause', () => {
@@ -979,6 +2262,7 @@ describe('OpenMoqAdapter', () => {
 
       await loadMetadata(media, emit);
       emit('statechange', { state: 'playing' });
+      emit('play', {});
 
       const events = recordEvents(media, ['timeupdate', 'pause']);
 
@@ -1002,7 +2286,7 @@ describe('OpenMoqAdapter', () => {
       expect(edges).toEqual([13.5, 14.5, 15.5, 16.5, 17.5, 18.5]);
     });
 
-    it.each(['playing', 'ended'] as const)('stops firing progress on %s', async (state) => {
+    it('keeps firing progress once live playback resumes, so seekable follows the edge', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 
       const emit = stubPlaya();
@@ -1012,11 +2296,28 @@ describe('OpenMoqAdapter', () => {
 
       const events = recordEvents(media, ['progress']);
 
-      vi.advanceTimersByTime(1_000);
-      emit('statechange', { state });
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
       vi.advanceTimersByTime(3_000);
 
-      expect(events).toEqual(['progress']);
+      expect(events).toEqual(['progress', 'progress', 'progress']);
+    });
+
+    it('stops firing progress on ended', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      await playThenPause(media, emit);
+      emit('statechange', { state: 'ended' });
+
+      const events = recordEvents(media, ['progress']);
+
+      vi.advanceTimersByTime(3_000);
+
+      expect(events).toEqual([]);
     });
 
     it('stops firing progress when the source is cleared', async () => {
@@ -1026,10 +2327,10 @@ describe('OpenMoqAdapter', () => {
       const media = setup();
 
       await playThenPause(media, emit);
+      media.source = null;
 
       const events = recordEvents(media, ['progress']);
 
-      media.source = null;
       vi.advanceTimersByTime(3_000);
 
       expect(events).toEqual([]);
@@ -1060,6 +2361,7 @@ describe('OpenMoqAdapter', () => {
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
 
+      const events = recordEvents(media, ['play']);
       const playing = media.play();
 
       media.pause();
@@ -1067,6 +2369,8 @@ describe('OpenMoqAdapter', () => {
 
       await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       expect(play).not.toHaveBeenCalled();
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
     });
 
     it('leaves a Player that is still loading alone', async () => {
@@ -1077,6 +2381,233 @@ describe('OpenMoqAdapter', () => {
 
       expect(() => media.pause()).not.toThrow();
       expect(media.engine?.state).toBe('loading');
+    });
+  });
+
+  describe('paused', () => {
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR],
+    ])('stays false through a fatal %s while playing, with no pause', async (_name, code) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      failPlaya(emit, code);
+
+      expect(media.error).not.toBeNull();
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
+    });
+
+    it('stays true through a fatal error while paused', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await playThenPause(media, emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause', 'play']);
+
+      failPlaya(emit);
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a stall Playa reports after a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'waiting']);
+
+      emit('stall', STALL);
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it('ignores a first frame Playa reports after a fatal error before it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+      await loadMetadata(media, emit);
+      emit('statechange', { state: 'playing' });
+      emit('play', {});
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['loadeddata', ...RECOVERY_EVENTS]);
+
+      emit('playing', {});
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_METADATA);
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
+    });
+
+    it('does not end a stall that began before a fatal error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const { currentTime } = await startPlaying(media, emit);
+
+      emit('stall', STALL);
+      failPlaya(emit);
+
+      const events = recordEvents(media, RECOVERY_EVENTS);
+
+      emit('unstall', STALL);
+      emit('playing', {});
+      currentTime.mockReturnValue(12_600);
+      emit('timeupdate', { currentTime: 12_600 });
+
+      expect(media.readyState).toBe(MediaReadyState.HAVE_CURRENT_DATA);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      { name: 'a new source', reload: (media: OpenMoqAdapter) => (media.source = { ...SOURCE, url: OTHER_URL }) },
+      { name: 'load()', reload: (media: OpenMoqAdapter) => media.load() },
+    ])('turns true without a pause on $name after a fatal error', async ({ reload }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['pause', 'emptied', 'loadstart']);
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+      reload(media);
+
+      expect(media.paused).toBe(true);
+      expect(media.error).toBeNull();
+
+      await nextEvent(media, 'loadstart');
+      vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
+      await media.play();
+
+      expect(events).toEqual(['emptied', 'loadstart']);
+      expect(play).toHaveBeenCalledOnce();
+    });
+
+    it('turns true on detach while playing', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      media.detach();
+
+      expect(media.paused).toBe(true);
+    });
+
+    it('turns true with timeupdate then pause on pause() after a fatal error, without Playa', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const pause = vi.spyOn(Player.prototype, 'pause');
+
+      await startPlaying(media, emit);
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(media.paused).toBe(true);
+      expect(events).toEqual(['timeupdate', 'pause']);
+
+      media.pause();
+
+      expect(events).toEqual(['timeupdate', 'pause']);
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('fires play then playing on play() after pause() after a fatal error, without Playa or a new Player', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const play = vi.spyOn(Player.prototype, 'play');
+
+      await startPlaying(media, emit, 'canvas');
+      failPlaya(emit);
+      media.pause();
+      now.mockReturnValue(4_000);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).resolves.toBeUndefined();
+
+      expect(events).toEqual(['play', 'playing']);
+      expect(media.paused).toBe(false);
+      expect(playerOptions).toHaveLength(1);
+      expect(play).not.toHaveBeenCalled();
+      expect(media.liveEdgeStart).toBe(15.5);
+    });
+
+    it('fires play then waiting on play() after a stall and a fatal error, pending until pause()', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      emit('stall', STALL);
+      failPlaya(emit);
+      media.pause();
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+      const playing = media.play();
+
+      playing.then(settled, settled);
+      await flush();
+
+      expect(events).toEqual(['play', 'waiting']);
+      expect(settled).not.toHaveBeenCalled();
+
+      media.pause();
+
+      await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+    });
+
+    it.each([
+      { name: 'resolves with future data', stall: false, settles: true },
+      { name: 'stays pending after a stall', stall: true, settles: false },
+    ])('fires nothing on play() after a fatal error while playing, and $name', async ({ stall, settles }) => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+
+      if (stall) emit('stall', STALL);
+
+      failPlaya(emit);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+      const settled = vi.fn();
+
+      media.play().then(settled, settled);
+      await flush();
+
+      expect(events).toEqual([]);
+      expect(settled).toHaveBeenCalledTimes(settles ? 1 : 0);
+    });
+
+    it('rejects play() with NotSupportedError after an unsupported codec, and stays false', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit, PlayerErrorCode.CODEC_UNSUPPORTED);
+
+      const events = recordEvents(media, ['play', 'waiting', 'playing']);
+
+      await expect(media.play()).rejects.toThrow(expect.objectContaining({ name: 'NotSupportedError' }));
+      expect(media.paused).toBe(false);
+      expect(events).toEqual([]);
     });
   });
 
@@ -1199,7 +2730,7 @@ describe('OpenMoqAdapter', () => {
       expect(onVolumeChange).toHaveBeenCalledOnce();
     });
 
-    it('resumes LOC audio within the unmuting call, then reports the unmute', async () => {
+    it('resumes LOC audio within the unmuting call and reports the unmute', async () => {
       const media = setup();
       const onVolumeChange = vi.fn();
 
@@ -1211,10 +2742,11 @@ describe('OpenMoqAdapter', () => {
 
       expect(FakeAudioContext.instances.at(-1)?.resume).toHaveBeenCalledOnce();
       expect(media.muted).toBe(false);
-
-      await nextEvent(media, 'volumechange');
-
       expect(media.engine?.muted).toBe(false);
+      expect(onVolumeChange).toHaveBeenCalledOnce();
+
+      await flush();
+
       expect(onVolumeChange).toHaveBeenCalledOnce();
     });
 
@@ -1234,7 +2766,7 @@ describe('OpenMoqAdapter', () => {
       await flush();
 
       expect(media.muted).toBe(false);
-      expect(onVolumeChange).toHaveBeenCalledOnce();
+      expect(onVolumeChange).toHaveBeenCalledTimes(2);
 
       const mute = vi.spyOn(media.engine!, 'mute');
 
@@ -1244,7 +2776,7 @@ describe('OpenMoqAdapter', () => {
       expect(media.muted).toBe(true);
     });
 
-    it('reports the mute Playa settles on when an unmute overtakes a later mute', async () => {
+    it('keeps a mute that follows a pending unmute', async () => {
       stubPlaya();
 
       const media = setup();
@@ -1256,11 +2788,11 @@ describe('OpenMoqAdapter', () => {
       media.muted = true;
       await flush();
 
-      expect(media.engine?.muted).toBe(false);
-      expect(media.muted).toBe(false);
+      expect(media.engine?.muted).toBe(true);
+      expect(media.muted).toBe(true);
     });
 
-    it('reports the mute back when audio fails to start on unmute', async () => {
+    it('stays unmuted when audio fails to start on unmute', async () => {
       stubPlaya();
 
       const media = setup();
@@ -1275,8 +2807,8 @@ describe('OpenMoqAdapter', () => {
       media.muted = false;
       await flush();
 
-      expect(media.engine?.muted).toBe(true);
-      expect(media.muted).toBe(true);
+      expect(media.engine?.muted).toBe(false);
+      expect(media.muted).toBe(false);
       expect(onVolumeChange).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith('[openmoq-video] Failed to start audio on unmute.', expect.any(DOMException));
 
@@ -1291,8 +2823,8 @@ describe('OpenMoqAdapter', () => {
       media.muted = true;
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
-      media.addEventListener('volumechange', onVolumeChange);
       media.muted = false;
+      media.addEventListener('volumechange', onVolumeChange);
       media.src = OTHER_URL;
       await nextEvent(media, 'loadstart');
 
@@ -1356,7 +2888,7 @@ describe('OpenMoqAdapter', () => {
       const events = recordEvents(media, ['waiting', ...RECOVERY_EVENTS]);
 
       emit('stall', STALL);
-      emit('unstall', {});
+      emit('unstall', STALL);
 
       expect(media.readyState).toBe(readyState);
       expect(events).toEqual([]);
@@ -1453,7 +2985,7 @@ describe('OpenMoqAdapter', () => {
 
       const events = recordEvents(media, RECOVERY_EVENTS);
 
-      emit('unstall', {});
+      emit('unstall', STALL);
 
       expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
       expect(events).toEqual(RECOVERY_EVENTS);
@@ -1570,6 +3102,7 @@ describe('OpenMoqAdapter', () => {
       emit('stall', STALL);
       state.mockReturnValue('paused');
       emit('statechange', { state: 'paused' });
+      emit('pause', {});
 
       const events = recordEvents(media, RECOVERY_EVENTS);
 
