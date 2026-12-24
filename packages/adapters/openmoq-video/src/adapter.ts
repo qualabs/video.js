@@ -22,7 +22,7 @@ import { abortable } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
 import { isUndefined } from '@videojs/utils/predicate';
 
-import { formatCatalog, formatPlaya, formatRelay, formatTransport, withError } from './diagnostics';
+import { type MediaDiagnostic, PlayaDiagnostics } from './diagnostics';
 import { OpenMoqMediaTracksMixin } from './media-tracks';
 
 // Copied from videojs/video.js#9985 (`packages/media/src/core/types.ts`); import them from `@videojs/media` once it merges.
@@ -36,13 +36,6 @@ interface MediaPlaybackStatsCapability {
   readonly decodedFrames?: number | undefined;
   readonly droppedFrames?: number | undefined;
   readonly bufferAhead?: number | undefined;
-}
-
-interface MediaDiagnostic {
-  id: string;
-  label: string;
-  value: string;
-  copy?: boolean | string | undefined;
 }
 
 interface MediaDiagnosticsCapability {
@@ -86,25 +79,7 @@ export type OpenMoqSource = Pick<PlayerOptions, 'url' | 'namespace' | 'catalogTr
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
-type Engine = Player['diagnosticSource'];
-
-type EngineStats = Engine['stats'];
-
-type Connection = ReturnType<Engine['diagnosticSnapshot']>['connections'][number]['connection'];
-
-interface Session {
-  state: 'connecting' | 'established' | 'closed';
-  draft?: Connection['draftVersion'] | undefined;
-  transport?: NonNullable<Connection['transportInfo']> | undefined;
-  closeCode?: number | undefined;
-  closeReason?: string | undefined;
-}
-
-interface Refusal {
-  trackName: string;
-  errorCode: bigint;
-  reason: string;
-}
+type EngineStats = Player['diagnosticSource']['stats'];
 
 interface LiveEdgeAnchor {
   currentTime: number;
@@ -160,8 +135,7 @@ class OpenMoqAdapterCore
   #liveOnPlay = false;
   #liveProgressInterval: ReturnType<typeof setInterval> | null = null;
   #engineStats: EngineStats | undefined;
-  #session: Session | null = null;
-  #refusals: Refusal[] = [];
+  #diagnostics: PlayaDiagnostics | null = null;
   #failedLoadDiagnostics: MediaDiagnostic[] | undefined;
   // Aborted on every load, detach and pause, so a pending `play()` rejects as on a media element.
   #playAbort = new AbortController();
@@ -481,9 +455,7 @@ class OpenMoqAdapterCore
    * @internal
    */
   get diagnostics(): readonly MediaDiagnostic[] | undefined {
-    if (this.#player) return this.#readDiagnostics(this.#player);
-
-    return this.#error ? this.#failedLoadDiagnostics : undefined;
+    return this.#diagnostics?.read() ?? (this.#error ? this.#failedLoadDiagnostics : undefined);
   }
 
   #readCanvasStats(): EngineStats | undefined {
@@ -504,58 +476,6 @@ class OpenMoqAdapterCore
     }
 
     return this.#engineStats;
-  }
-
-  #readDiagnostics(player: Player): MediaDiagnostic[] {
-    const { tracks, subscriptions } = player.diagnosticSource.diagnosticSnapshot();
-    const { transport, decoder } = Player.checkSupport();
-    const session = this.#session;
-    const url = this.#source?.url;
-    const namespace = this.#source?.namespace;
-    const rows: MediaDiagnostic[] = [];
-
-    // A refusal is dropped for good once its track is subscribed, so a track switched away from is not refused again.
-    this.#refusals = this.#refusals.filter(({ trackName }) => !subscriptions.some(({ name }) => name === trackName));
-
-    const refusals = this.#refusals;
-    const active = `${subscriptions.length} active`;
-
-    if (url) rows.push({ id: 'relay', label: 'Relay', value: formatRelay(url), copy: true });
-
-    if (namespace) rows.push({ id: 'namespace', label: 'Namespace', value: namespace, copy: true });
-
-    if (!isUndefined(session?.draft)) rows.push({ id: 'draft', label: 'Draft', value: `draft-${session.draft}` });
-
-    if (session?.transport) {
-      rows.push({ id: 'transport', label: 'Transport', value: formatTransport(session.transport) });
-    }
-
-    if (session) {
-      rows.push({
-        id: 'session',
-        label: 'Session',
-        value: withError(session.state, session.closeCode, session.closeReason),
-      });
-    }
-
-    rows.push(
-      { id: 'playa', label: 'Playa', value: formatPlaya(Player.version, player.activeMediaType) },
-      { id: 'player', label: 'Player', value: `${player.state} · ${player.diagnosticSource.readyStateLabel}` },
-      { id: 'support', label: 'Support', value: `${transport} · ${decoder}` },
-      { id: 'catalog', label: 'Catalog', value: formatCatalog(tracks) },
-      {
-        id: 'subscriptions',
-        label: 'Subscriptions',
-        value: refusals.length ? `${active} · ${refusals.length} refused` : active,
-      },
-      ...refusals.map(({ trackName, errorCode, reason }) => ({
-        id: `refused:${trackName}`,
-        label: 'Refused',
-        value: withError(trackName, errorCode, reason),
-      }))
-    );
-
-    return rows;
   }
 
   #reload(): void {
@@ -584,8 +504,6 @@ class OpenMoqAdapterCore
     this.#error = null;
     this.#failedBeforeMetadata = false;
     this.#failedLoadDiagnostics = undefined;
-    this.#session = null;
-    this.#refusals = [];
 
     if (replaced) this.dispatchEvent(new Event('emptied'));
 
@@ -617,10 +535,11 @@ class OpenMoqAdapterCore
       muted: this.#muted,
     });
 
-    const engine = player.diagnosticSource;
+    const diagnostics = new PlayaDiagnostics(player, source);
 
     this.#canvas = canvas;
     this.#player = player;
+    this.#diagnostics = diagnostics;
     this.#unsubscribes = [
       player.on('ready', () => this.#onReady(player, video, canvas)),
       player.on('qualitychange', ({ level }) => this.#onQualityChange(player, canvas, level)),
@@ -637,10 +556,7 @@ class OpenMoqAdapterCore
       player.on('statechange', ({ state }) => this.#onStateChange(state)),
       player.on('ended', () => this.dispatchEvent(new Event('ended'))),
       player.on('error', ({ severity, code, message }) => this.#onError(player, severity, code, message)),
-      engine.on('session_connecting', () => this.#onSessionConnecting()),
-      engine.on('session_established', () => this.#onSessionEstablished(engine)),
-      engine.on('session_closed', ({ error, reason }) => this.#onSessionClosed(error, reason)),
-      engine.on('track_subscribe_failed', (refusal) => this.#onSubscribeFailed(refusal)),
+      ...diagnostics.subscribe(),
     ];
     this.#playerState = player.state;
     this.dispatchEvent(new Event('loadstart'));
@@ -742,6 +658,7 @@ class OpenMoqAdapterCore
 
     this.#unsubscribes = [];
     this.#player = null;
+    this.#diagnostics = null;
     this.#playerState = null;
     this.#readyState = MediaReadyState.HAVE_NOTHING;
     this.#catalogTrack = undefined;
@@ -795,7 +712,7 @@ class OpenMoqAdapterCore
   #failLoad(error: MediaError): void {
     const beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA;
 
-    this.#failedLoadDiagnostics = this.#player ? this.#readDiagnostics(this.#player) : undefined;
+    this.#failedLoadDiagnostics = this.#diagnostics?.read();
     this.#release();
     this.#fail(error, beforeMetadata);
   }
@@ -893,33 +810,6 @@ class OpenMoqAdapterCore
     error.data = { playaErrorCode: code, message };
     this.#seeking = false;
     this.#fail(error);
-  }
-
-  #onSessionConnecting(): void {
-    this.#session = { state: 'connecting' };
-  }
-
-  // Playa lists the connection before it connects, holding the configured draft until then, so the negotiated draft and
-  // transport are read once the session is established.
-  #onSessionEstablished(engine: Engine): void {
-    const connection = engine.diagnosticSnapshot().connections[0]?.connection;
-
-    this.#session = {
-      state: 'established',
-      draft: connection?.draftVersion,
-      transport: connection?.transportInfo ?? undefined,
-    };
-  }
-
-  #onSessionClosed(closeCode: number | undefined, closeReason: string | undefined): void {
-    this.#session = { ...this.#session, state: 'closed', closeCode, closeReason };
-  }
-
-  #onSubscribeFailed({ trackName, errorCode, reason }: Refusal): void {
-    this.#refusals = [
-      ...this.#refusals.filter((refusal) => refusal.trackName !== trackName),
-      { trackName, errorCode, reason },
-    ];
   }
 
   // Playa keeps reporting `muted: true` until `unmute()` settles, so only the level is taken from here.
