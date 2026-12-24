@@ -18,6 +18,7 @@ import {
 } from '@videojs/media';
 import { createTimeRange } from '@videojs/media/dom';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
+import { listen } from '@videojs/utils/dom';
 import { abortable } from '@videojs/utils/events';
 import { noop } from '@videojs/utils/function';
 import { isUndefined } from '@videojs/utils/predicate';
@@ -260,6 +261,19 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return shiftTimeRanges(video.buffered, this.currentTime - video.currentTime);
   }
 
+  // LOC frames are drawn at the canvas size, which follows the playing level.
+  get videoWidth(): number {
+    if (!this.#player) return 0;
+
+    return (this.#player.activeMediaType === 'canvas' ? this.#canvas?.width : this.#video?.videoWidth) ?? 0;
+  }
+
+  get videoHeight(): number {
+    if (!this.#player) return 0;
+
+    return (this.#player.activeMediaType === 'canvas' ? this.#canvas?.height : this.#video?.videoHeight) ?? 0;
+  }
+
   get error(): MediaError | null {
     return this.#error;
   }
@@ -446,6 +460,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#unsubscribes = [
       player.on('ready', () => this.#onReady(player, video, canvas)),
       player.on('qualitychange', ({ level }) => this.#onQualityChange(player, canvas, level)),
+      player.on('programchange', () => this.#onSelectionChange(player, canvas)),
+      player.on('viewchange', () => this.#onSelectionChange(player, canvas)),
       player.on('play', () => this.#onPlay()),
       player.on('pause', () => this.#onPause()),
       player.on('playing', () => this.#onPlaying()),
@@ -459,6 +475,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       player.on('statechange', ({ state }) => this.#onStateChange(state)),
       player.on('ended', () => this.dispatchEvent(new Event('ended'))),
       player.on('error', ({ severity, code, message }) => this.#onError(player, severity, code, message)),
+      listen(video, 'resize', () => this.dispatchEvent(new Event('resize'))),
     ];
     this.#playerState = player.state;
     this.dispatchEvent(new Event('loadstart'));
@@ -642,7 +659,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       video.hidden = onCanvas;
       canvas.hidden = !onCanvas;
 
-      if (level) sizeCanvas(canvas, level);
+      if (level && sizeCanvas(canvas, level) && onCanvas) this.dispatchEvent(new Event('resize'));
     }
 
     if (this.#readyState >= MediaReadyState.HAVE_METADATA) return;
@@ -664,7 +681,16 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
     if (this.#failIfCanvasMissing(player, canvas)) return;
 
-    if (canvas) sizeCanvas(canvas, level);
+    if (canvas && sizeCanvas(canvas, level) && player.activeMediaType === 'canvas') {
+      this.dispatchEvent(new Event('resize'));
+    }
+  }
+
+  // Playa adopts a program or view with its level and fires no `qualitychange` for it.
+  #onSelectionChange(player: Player, canvas: HTMLCanvasElement | null): void {
+    const level = player.levels[player.currentLevel];
+
+    if (level) this.#onQualityChange(player, canvas, level);
   }
 
   // Playa reaches `ended` without the `timeupdate` and `pause` (when playing) a media element fires before `ended`.
@@ -939,9 +965,10 @@ function shiftTimeRanges(ranges: TimeRangeLike, offset: number): TimeRangeLike {
 
 // Playa draws each frame scaled to the canvas bitmap and never resizes it. Assigning a dimension clears the bitmap,
 // even when the value is unchanged.
-function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): void {
-  if (canvas.width === width && canvas.height === height) return;
+function sizeCanvas(canvas: HTMLCanvasElement, { width, height }: Level): boolean {
+  if (canvas.width === width && canvas.height === height) return false;
 
   canvas.width = width;
   canvas.height = height;
+  return true;
 }

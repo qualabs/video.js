@@ -1,4 +1,4 @@
-import type { AudioTrack, Level, Player, PlayerEventMap, Program, View } from '@openmoq/playa';
+import type { AudioTrack, Level, MediaSelectionOptions, Player, PlayerEventMap, Program, View } from '@openmoq/playa';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
@@ -42,6 +42,20 @@ function createAudioTrack(index: number, trackName: string, attributes: Partial<
   };
 }
 
+const BUSY = 'Cannot select media: media selection is busy';
+const CANCELLED = 'Media selection cancelled';
+
+/** A selection Playa is preparing, until the test commits, lands or refuses it. */
+interface PendingSelection {
+  view: string;
+  signal: AbortSignal | undefined;
+  /** Adopts the view; an abort no longer cancels it. */
+  commit(): void;
+  /** Commits if needed, frees the selection and resolves. */
+  land(): void;
+  refuse(cause: Error): void;
+}
+
 const AUDIO_TRACKS: AudioTrack[] = [
   createAudioTrack(0, 'audio-en', { label: 'English', language: 'en' }),
   createAudioTrack(1, 'audio-es', { label: 'Español', language: 'es' }),
@@ -62,14 +76,18 @@ class FakePlayer {
     domain: 'media-time',
     observedSourceTimeUs: 0n,
   };
-  setQuality = vi.fn(async (_level: number | 'auto') => {});
+  autoQuality = true;
+  // Playa keeps a pin across a selection change, on the new view's start rung.
+  setQuality = vi.fn(async (level: number | 'auto') => {
+    this.autoQuality = level === 'auto';
+  });
   // Playa emits `audiochange` before the switch resolves.
   selectAudioTrack = vi.fn(async (id: string) => this.adoptAudio(id));
   // Playa adopts the program's first view, emitting programchange then viewchange, before it resolves.
-  selectProgram = vi.fn(async (id: string) =>
-    this.adoptView(this.programs.find((program) => program.id === id)!.views[0]!.id)
-  );
-  selectView = vi.fn(async (id: string) => this.adoptView(id));
+  selectProgram = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.adoptView(this.#firstView(id)));
+  selectView = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.adoptView(id));
+  pendingSelections: PendingSelection[] = [];
+  #busy = false;
   #listeners = new Map<string, Set<(data: any) => void>>();
 
   on<K extends keyof PlayerEventMap>(event: K, handler: (data: PlayerEventMap[K]) => void): () => void {
@@ -109,6 +127,72 @@ class FakePlayer {
     if (programChanged) this.emit('programchange', { program });
 
     this.emit('viewchange', { view });
+  }
+
+  /**
+   * Playa holds each selection until it commits and refuses another as busy meanwhile. An abort before the commit
+   * cancels it; after a retype the undo keeps Playa busy until `finishUndo()`, with no event.
+   */
+  deferSelections({ retype = false } = {}): void {
+    this.selectProgram.mockImplementation((id, options) => this.#select(this.#firstView(id), options, retype));
+    this.selectView.mockImplementation((id, options) => this.#select(id, options, retype));
+  }
+
+  finishUndo(): void {
+    this.#busy = false;
+  }
+
+  #firstView(programId: string): string {
+    return this.programs.find((program) => program.id === programId)!.views[0]!.id;
+  }
+
+  #select(view: string, options: MediaSelectionOptions | undefined, retype: boolean): Promise<void> {
+    const signal = options?.signal;
+
+    if (this.#busy) return Promise.reject(new Error(BUSY));
+
+    if (signal?.aborted) return Promise.reject(new Error(CANCELLED));
+
+    this.#busy = true;
+
+    return new Promise((resolve, reject) => {
+      let committed = false;
+      const settle = () => {
+        signal?.removeEventListener('abort', onAbort);
+        this.pendingSelections = this.pendingSelections.filter((selection) => selection !== pending);
+      };
+      const onAbort = () => {
+        if (committed) return;
+
+        settle();
+        this.#busy = retype;
+        reject(new Error(CANCELLED));
+      };
+      const pending: PendingSelection = {
+        view,
+        signal,
+        commit: () => {
+          if (committed) return;
+
+          committed = true;
+          this.adoptView(view);
+        },
+        land: () => {
+          pending.commit();
+          settle();
+          this.#busy = false;
+          resolve();
+        },
+        refuse: (cause) => {
+          settle();
+          this.#busy = false;
+          reject(cause);
+        },
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.pendingSelections.push(pending);
+    });
   }
 
   /** Playa sets audioTracks and currentAudioTrack before audiochange */
@@ -182,6 +266,13 @@ function flush(): Promise<void> {
 function settle(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 0);
+  });
+}
+
+function useFakeTimers(): void {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
   });
 }
 
@@ -1005,6 +1096,7 @@ describe('OpenMoqMediaTracksMixin', () => {
 
       player.programs = PROGRAMS;
       player.adoptView('booth');
+      media.dispatchEvent(new Event('loadeddata'));
 
       return { media, player };
     }
@@ -1067,17 +1159,505 @@ describe('OpenMoqMediaTracksMixin', () => {
       expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
     });
 
-    it('re-selects the playing view when Playa rejects the switch', async () => {
+    it('re-selects the playing view when Playa rejects the switch, without retrying', async () => {
       const { media, player } = setup();
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const cause = new Error('View does not belong to the active program');
 
       onTestFinished(() => warn.mockRestore());
-      player.selectProgram.mockRejectedValueOnce(new Error('nope'));
+      player.selectProgram.mockRejectedValueOnce(cause);
       media.videoTracks.getTrackById('main')!.selected = true;
       await settle();
 
       expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
       expect([...media.videoRenditions].map(({ id }) => id)).toEqual([trackId('video-720')]);
+      expect(player.selectProgram).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledExactlyOnceWith('[openmoq-video] Failed to switch the video track.', cause);
+    });
+
+    it('reads the timeline reference again when Playa adopts the audio, so a pick of another program while paused is sent', async () => {
+      useFakeTimers();
+
+      const media = new OpenMoqMediaTracks();
+      const player = load(media);
+      const reference = player.mediaTimelineReference;
+      const armed = new Set<string>();
+      const observed = new Set<string>();
+
+      // Playa's reference follows the adopted audio, else the video. A read arms that output, observed only while playing.
+      Object.defineProperty(player, 'mediaTimelineReference', {
+        get: () => {
+          const output = player.currentAudioTrack >= 0 ? 'audio' : 'video';
+
+          armed.add(output);
+          return observed.has(output) ? reference : null;
+        },
+      });
+      player.programs = PROGRAMS;
+      player.adoptView('booth');
+      loadAudioTracks(media, player);
+      player.adoptAudio(AUDIO_TRACKS[0]!.id);
+      media.dispatchEvent(new Event('loadeddata'));
+
+      for (const output of armed) observed.add(output);
+
+      media.videoTracks.getTrackById('main')!.selected = true;
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+        'rg2',
+        expect.objectContaining({ timeline: expect.objectContaining({ referenceToken: reference.token }) })
+      );
+    });
+
+    describe('when the viewer picks again during a switch', () => {
+      function pick(media: InstanceType<typeof OpenMoqMediaTracks>, id: string): Promise<void> {
+        media.videoTracks.getTrackById(id)!.selected = true;
+        return settle();
+      }
+
+      function selectedTrack(media: InstanceType<typeof OpenMoqMediaTracks>): string | undefined {
+        return media.videoTracks[media.videoTracks.selectedIndex]?.id;
+      }
+
+      it('cancels the switch in flight and lands the latest pick, ignoring a repeat of it', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        await pick(media, 'main');
+
+        const [first] = player.pendingSelections;
+
+        await pick(media, 'tactical');
+        media.videoTracks.getTrackById('booth')!.selected = true;
+        await pick(media, 'tactical');
+
+        expect(first!.signal?.aborted).toBe(true);
+        expect(player.pendingSelections).toHaveLength(1);
+
+        player.pendingSelections[0]!.land();
+        await settle();
+        player.pendingSelections[0]!.land();
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2', 'rg2']);
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+        expect(player.currentView).toBe('tactical');
+        expect(selectedTrack(media)).toBe('tactical');
+        expect([...media.videoRenditions].map(({ id }) => id)).toEqual([trackId('tactical-360')]);
+      });
+
+      it('stays on the playing view picked again before the switch commits', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        await pick(media, 'main');
+        await pick(media, 'booth');
+        player.emit('viewchange', { view: BOOTH });
+        await settle();
+
+        expect(player.pendingSelections).toHaveLength(0);
+        expect(player.selectProgram).toHaveBeenCalledOnce();
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(player.currentView).toBe('booth');
+        expect(selectedTrack(media)).toBe('booth');
+      });
+
+      it('switches back to the playing view picked again after the switch committed', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        await pick(media, 'main');
+        player.pendingSelections[0]!.commit();
+        await pick(media, 'booth');
+        player.pendingSelections[0]!.land();
+        await settle();
+        player.pendingSelections[0]!.land();
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2', 'rg1']);
+        expect(player.currentView).toBe('booth');
+        expect(selectedTrack(media)).toBe('booth');
+      });
+
+      it('does not select the view of a program switch superseded between the two steps', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        await pick(media, 'tactical');
+        player.pendingSelections[0]!.commit();
+        await pick(media, 'main');
+        player.pendingSelections[0]!.land();
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(player.currentView).toBe('main');
+        expect(selectedTrack(media)).toBe('main');
+      });
+
+      it('lands a pick that cancelled a retype once Playa ends the undo, on the retry timer', async () => {
+        useFakeTimers();
+
+        const { media, player } = setup();
+
+        player.deferSelections({ retype: true });
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(2);
+        expect(player.pendingSelections).toHaveLength(0);
+
+        player.finishUndo();
+        await vi.advanceTimersByTimeAsync(100);
+        player.pendingSelections[0]!.land();
+        await vi.advanceTimersByTimeAsync(0);
+        player.pendingSelections[0]!.land();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(3);
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+        expect(selectedTrack(media)).toBe('tactical');
+      });
+    });
+
+    describe('before the first frame', () => {
+      function setupBeforeFirstFrame() {
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        onTestFinished(() => warn.mockRestore());
+        player.programs = PROGRAMS;
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadedmetadata'));
+
+        return { media, player, warn };
+      }
+
+      it('holds a pick until the first frame, then sends it with a timeline map', async () => {
+        const { media, player } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+          'rg2',
+          expect.objectContaining({ timeline: expect.objectContaining({ kind: 'reference-map' }) })
+        );
+        expect(player.currentView).toBe('main');
+      });
+
+      it('sends only the latest of the picks made before the first frame', async () => {
+        const { media, player } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+      });
+
+      it('holds a pick made before Playa adopts a view', async () => {
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+
+        player.programs = PROGRAMS;
+        media.dispatchEvent(new Event('loadedmetadata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.currentView).toBe('main');
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+      });
+
+      it('drops a held pick on emptied, without a warning', async () => {
+        const { media, player, warn } = setupBeforeFirstFrame();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.dispatchEvent(new Event('emptied'));
+        media.dispatchEvent(new Event('loadeddata'));
+        await settle();
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('reads the timeline reference at loadedmetadata, so the first switch does not wait for it', async () => {
+        useFakeTimers();
+
+        const media = new OpenMoqMediaTracks();
+        const player = load(media);
+        const reference = player.mediaTimelineReference;
+        let observed = false;
+
+        // Playa's first read arms the observation and returns null; the reference follows on a later read.
+        Object.defineProperty(player, 'mediaTimelineReference', {
+          get: () => {
+            if (observed) return reference;
+
+            queueMicrotask(() => {
+              observed = true;
+            });
+            return null;
+          },
+        });
+        player.programs = PROGRAMS;
+        player.adoptView('booth');
+        media.dispatchEvent(new Event('loadedmetadata'));
+        media.dispatchEvent(new Event('loadeddata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectProgram).toHaveBeenCalledOnce();
+      });
+
+      it('retries a switch while there is no timeline reference, instead of sending it without a map', async () => {
+        useFakeTimers();
+
+        const { media, player } = setupBeforeFirstFrame();
+        const reference = player.mediaTimelineReference;
+
+        Object.assign(player, { mediaTimelineReference: null });
+        media.dispatchEvent(new Event('loadeddata'));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(300);
+        Object.assign(player, { mediaTimelineReference: reference });
+        await vi.advanceTimersByTimeAsync(399);
+
+        expect(player.selectProgram).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
+          'rg2',
+          expect.objectContaining({ timeline: expect.objectContaining({ referenceToken: reference.token }) })
+        );
+      });
+    });
+
+    describe('quality across a switch', () => {
+      function pinRendition(media: InstanceType<typeof OpenMoqMediaTracks>, index: number): Promise<void> {
+        media.videoRenditions.selectedIndex = index;
+        return settle();
+      }
+
+      function selectedRendition(media: InstanceType<typeof OpenMoqMediaTracks>): string | undefined {
+        return media.videoRenditions[media.videoRenditions.selectedIndex]?.id;
+      }
+
+      function landAll(player: FakePlayer): Promise<void> {
+        for (const pending of [...player.pendingSelections]) pending.land();
+
+        return settle();
+      }
+
+      it('returns Playa to auto once a switch from a pin lands, and leaves auto alone', async () => {
+        const { media, player } = setup();
+
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+
+        expect(player.setQuality).not.toHaveBeenCalled();
+
+        await pinRendition(media, 1);
+        media.videoTracks.getTrackById('booth')!.selected = true;
+        await settle();
+
+        expect(player.setQuality.mock.calls).toEqual([[1], ['auto']]);
+        expect(player.setQuality.mock.invocationCallOrder[1]).toBeGreaterThan(
+          player.selectProgram.mock.invocationCallOrder[0]!
+        );
+        expect(player.autoQuality).toBe(true);
+        expect(media.videoRenditions.selectedIndex).toBe(-1);
+      });
+
+      it('sends nothing between the two steps of a switch to another program', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+
+        expect(player.setQuality.mock.calls).toEqual([[0], ['auto']]);
+        expect(player.setQuality.mock.invocationCallOrder[1]).toBeGreaterThan(
+          player.selectView.mock.invocationCallOrder[0]!
+        );
+      });
+
+      it('applies a rendition of the target picked during the switch once it lands', async () => {
+        const { media, player } = setup();
+
+        player.deferSelections();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        await pinRendition(media, 0);
+
+        expect(player.setQuality).not.toHaveBeenCalled();
+
+        await landAll(player);
+
+        expect(player.setQuality.mock.calls).toEqual([[0]]);
+        expect(selectedRendition(media)).toBe(trackId('video-1080'));
+      });
+
+      it('returns to auto when the pick ends on the view a superseded switch committed', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        player.deferSelections();
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await settle();
+        player.pendingSelections[0]!.commit();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        await landAll(player);
+
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(player.setQuality.mock.calls).toEqual([[0], ['auto']]);
+        expect(selectedRendition(media)).toBeUndefined();
+      });
+
+      it('selects the previous pin again, without a call, when the viewer goes back before the switch commits', async () => {
+        const { media, player } = setup();
+
+        await pinRendition(media, 0);
+        player.deferSelections();
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await settle();
+        media.videoTracks.getTrackById('booth')!.selected = true;
+        await settle();
+        await landAll(player);
+
+        expect(player.currentView).toBe('booth');
+        expect(player.setQuality.mock.calls).toEqual([[0]]);
+        expect(selectedRendition(media)).toBe(trackId('video-720'));
+      });
+    });
+
+    describe('when Playa refuses a switch for something else in flight', () => {
+      function setupRefused() {
+        useFakeTimers();
+
+        const { media, player } = setup();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        onTestFinished(() => warn.mockRestore());
+
+        return { media, player, warn };
+      }
+
+      it('retries when a quality switch ends, keeping the pick selected meanwhile', async () => {
+        const { media, player } = setupRefused();
+
+        player.selectProgram.mockRejectedValueOnce(new Error(BUSY));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+
+        player.switchTo(LEVELS[1]!);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(2);
+        expect(player.currentView).toBe('main');
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+      });
+
+      it.each([
+        BUSY,
+        'Media timeline reference is stale or unavailable',
+        'Media timeline reference changed during preparation',
+        'Media timeline reference was retired during preparation',
+        'MSE presentation evidence is unavailable',
+      ])('retries "%s" on a timer when Playa announces no end', async (message) => {
+        const { media, player, warn } = setupRefused();
+
+        player.selectProgram.mockRejectedValueOnce(new Error(message));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(99);
+
+        expect(player.selectProgram).toHaveBeenCalledOnce();
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(2);
+        expect(player.currentView).toBe('main');
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('re-selects the playing view with one warning once the retries run out', async () => {
+        const { media, player, warn } = setupRefused();
+
+        player.selectProgram.mockRejectedValue(new Error(BUSY));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(6);
+        expect(warn).toHaveBeenCalledOnce();
+        expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
+      });
+
+      it('re-selects the playing view once the 5 s budget runs out, before the retries do', async () => {
+        const { media, player, warn } = setupRefused();
+
+        player.selectProgram.mockImplementation(
+          () =>
+            new Promise((_, reject) => {
+              setTimeout(() => reject(new Error('Media timeline reference changed during preparation')), 1_000);
+            })
+        );
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(4_699);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(4);
+        expect(warn).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(4);
+        expect(warn).toHaveBeenCalledOnce();
+        expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
+      });
+
+      it('stops retrying a pick the viewer replaced during the wait', async () => {
+        const { media, player, warn } = setupRefused();
+
+        player.selectProgram.mockRejectedValueOnce(new Error(BUSY));
+        media.videoTracks.getTrackById('main')!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(media.videoTracks.getTrackById('main')!.selected).toBe(true);
+
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(2);
+        expect(player.selectProgram.mock.calls[1]![1]?.signal?.aborted).toBe(false);
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+        expect(player.currentView).toBe('tactical');
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
   });
 });
