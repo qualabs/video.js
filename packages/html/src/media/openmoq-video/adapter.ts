@@ -4,7 +4,16 @@ import { serializeAttributes } from '@videojs/utils/dom';
 
 import { MediaAttachMixin } from '../../store/media-attach-mixin';
 
-class OpenMoqCustomMediaElement extends CustomMediaElement('video', OpenMoqAdapter) {
+const OpenMoqMediaElement = CustomMediaElement('video', OpenMoqAdapter);
+
+class OpenMoqCustomMediaElement extends OpenMoqMediaElement {
+  // Declared here rather than in `static properties`, and read from the base, so that the `reconnect` property keeps
+  // reaching the adapter as-is: the generic path would write an options object to the attribute as a string and read
+  // it back as `true`.
+  static override get observedAttributes(): string[] {
+    return [...OpenMoqMediaElement.observedAttributes, 'reconnect'];
+  }
+
   // Playa renders CMAF through the `<video>` and LOC onto the `<canvas>`; the adapter shows the one the catalog picks.
   // `hidden` is important here: an important declaration from the shadow tree beats one in a page's `::part(canvas)`.
   static override getTemplateHTML = (attrs: Record<string, string>): string => /*html*/ `
@@ -34,6 +43,15 @@ class OpenMoqCustomMediaElement extends CustomMediaElement('video', OpenMoqAdapt
     </slot>
     <slot></slot>
   `;
+
+  override attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    if (name === 'reconnect') {
+      this.adapter.reconnect = newValue !== null;
+      return;
+    }
+
+    super.attributeChangedCallback(name, oldValue, newValue);
+  }
 }
 
 export class OpenMoqVideo extends MediaAttachMixin(OpenMoqCustomMediaElement) {}
