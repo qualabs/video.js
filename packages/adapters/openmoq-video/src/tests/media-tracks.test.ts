@@ -1202,7 +1202,7 @@ describe('OpenMoqMediaTracksMixin', () => {
       for (const output of armed) observed.add(output);
 
       media.videoTracks.getTrackById('main')!.selected = true;
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
         'rg2',
@@ -1441,12 +1441,13 @@ describe('OpenMoqMediaTracksMixin', () => {
         Object.assign(player, { mediaTimelineReference: null });
         media.dispatchEvent(new Event('loadeddata'));
         media.videoTracks.getTrackById('main')!.selected = true;
-        await vi.advanceTimersByTimeAsync(2_000);
+        await vi.advanceTimersByTimeAsync(300);
+        Object.assign(player, { mediaTimelineReference: reference });
+        await vi.advanceTimersByTimeAsync(399);
 
         expect(player.selectProgram).not.toHaveBeenCalled();
 
-        Object.assign(player, { mediaTimelineReference: reference });
-        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(1);
 
         expect(player.selectProgram).toHaveBeenCalledExactlyOnceWith(
           'rg2',
@@ -1620,11 +1621,21 @@ describe('OpenMoqMediaTracksMixin', () => {
       it('re-selects the playing view once the 5 s budget runs out, before the retries do', async () => {
         const { media, player, warn } = setupRefused();
 
-        Object.assign(player, { mediaTimelineReference: null });
+        player.selectProgram.mockImplementation(
+          () =>
+            new Promise((_, reject) => {
+              setTimeout(() => reject(new Error('Media timeline reference changed during preparation')), 1_000);
+            })
+        );
         media.videoTracks.getTrackById('main')!.selected = true;
-        await vi.advanceTimersByTimeAsync(6_300);
+        await vi.advanceTimersByTimeAsync(4_699);
 
-        expect(player.selectProgram).not.toHaveBeenCalled();
+        expect(player.selectProgram).toHaveBeenCalledTimes(4);
+        expect(warn).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(player.selectProgram).toHaveBeenCalledTimes(4);
         expect(warn).toHaveBeenCalledOnce();
         expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
       });

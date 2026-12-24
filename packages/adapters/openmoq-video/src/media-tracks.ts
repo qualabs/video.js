@@ -562,11 +562,11 @@ async function selectView(engine: Player, id: string, signal: AbortSignal) {
   if (!program) throw new RangeError(`Unknown view ${id}`);
 
   if (program.id !== engine.currentProgram) {
-    await engine.selectProgram(program.id, { ...(await sameClockMap(engine, true, signal)), signal });
+    await engine.selectProgram(program.id, { ...sameClockMap(engine, true, signal), signal });
   }
 
   if (engine.currentView !== id) {
-    await engine.selectView(id, { ...(await sameClockMap(engine, false, signal)), signal });
+    await engine.selectView(id, { ...sameClockMap(engine, false, signal), signal });
   }
 }
 
@@ -574,17 +574,10 @@ async function selectView(engine: Player, id: string, signal: AbortSignal) {
 // (MSF does not align render groups), and only the caller can give one. The map assumes every track of the broadcast
 // shares one media clock, as the node-publisher fixtures do. A view switch keeps the audio, and Playa refuses a map for
 // an unchanged output.
-async function sameClockMap(engine: Player, withAudio: boolean, signal: AbortSignal): Promise<MediaSelectionOptions> {
+function sameClockMap(engine: Player, withAudio: boolean, signal: AbortSignal): MediaSelectionOptions {
   signal.throwIfAborted();
 
-  // The first read arms the observation, so it may be null for a moment.
-  let reference = engine.mediaTimelineReference;
-
-  for (let attempt = 0; !reference && attempt < 40; attempt++) {
-    await sleep(50, signal);
-    reference = engine.mediaTimelineReference;
-  }
-
+  const reference = engine.mediaTimelineReference;
   if (!reference) throw new Error('Media timeline reference is stale or unavailable');
 
   const anchor = { sourceTimeUs: reference.observedSourceTimeUs, referenceTimeUs: reference.observedSourceTimeUs };
