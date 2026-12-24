@@ -997,6 +997,800 @@ describe('OpenMoqAdapter', () => {
     });
   });
 
+  describe('reconnect', () => {
+    const LOST = { severity: 'fatal', code: PlayerErrorCode.CONNECTION_LOST, message: 'Session closed' } as const;
+    const READY = { isLive: true, levels: [], audioTracks: [] };
+    const ATTEMPT_EVENTS = ['emptied', 'waiting', 'loadstart', 'play', 'playing', 'pause', 'error'];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    /** A live stream playing from its first frame, with `reconnect` set. */
+    async function playLive(emit: ReturnType<typeof stubPlaya>, reconnect: OpenMoqAdapter['reconnect'] = true) {
+      const media = setup();
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+      media.reconnect = reconnect;
+      await startPlaying(media, emit);
+
+      return { media, play };
+    }
+
+    /** A fatal error from the current Player, then the microtask that releases it. */
+    async function lose(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST) {
+      emit('error', { ...LOST, code });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    /** An attempt's Player up to the catalog, and then its first frame. */
+    function recover(emit: ReturnType<typeof stubPlaya>, { frame = true } = {}) {
+      emit('statechange', { state: 'loading' });
+      emit('ready', READY);
+
+      if (frame) emit('playing', {});
+    }
+
+    describe('when off', () => {
+      it('fails at once on a fatal error, as by default', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, false);
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(OpenMoqAdapter.defaultProps.reconnect).toBe(false);
+        expect(events).toEqual(['error']);
+        expect(playerOptions).toHaveLength(1);
+      });
+    });
+
+    it.each([
+      ['CONNECTION_LOST', PlayerErrorCode.CONNECTION_LOST],
+      ['CONTROL_STREAM_LOST', PlayerErrorCode.CONTROL_STREAM_LOST],
+      ['MEDIA_STARVED', PlayerErrorCode.MEDIA_STARVED],
+      ['MEDIA_ELEMENT_WEDGED', PlayerErrorCode.MEDIA_ELEMENT_WEDGED],
+      ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE],
+      ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR],
+      ['AUDIO_DECODE_ERROR', PlayerErrorCode.AUDIO_DECODE_ERROR],
+      ['CMAF_INIT_INVALID', PlayerErrorCode.CMAF_INIT_INVALID],
+      ['SEEK_FAILED', PlayerErrorCode.SEEK_FAILED],
+    ])(
+      'replaces the Player after a fatal %s on a playing live stream, and resumes on its first frame',
+      async (_name, code) => {
+        const emit = stubPlaya();
+        const { media, play } = await playLive(emit);
+        const dead = media.engine;
+        const destroy = vi.spyOn(Player.prototype, 'destroy');
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await lose(emit, code);
+        media.volume = 0.5;
+
+        expect(events).toEqual(['emptied', 'waiting']);
+        expect(destroy.mock.contexts).toEqual([dead]);
+        expect(media.engine).toBeNull();
+        expect(media.error).toBeNull();
+        expect(media.paused).toBe(false);
+        expect(media.currentSrc).toBe(SOURCE.url);
+
+        await vi.advanceTimersByTimeAsync(999);
+
+        expect(playerOptions).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(events).toEqual(['emptied', 'waiting', 'loadstart']);
+        expect(playerOptions[1]).toEqual({ ...playerOptions[0], volume: 0.5 });
+        expect(play).toHaveBeenCalledOnce();
+        expect(media.currentSrc).toBe(SOURCE.url);
+
+        recover(emit);
+
+        expect(events).toEqual(['emptied', 'waiting', 'loadstart', 'playing']);
+        expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
+        expect(media.error).toBeNull();
+      }
+    );
+
+    it.each([
+      ['CODEC_UNSUPPORTED', PlayerErrorCode.CODEC_UNSUPPORTED],
+      ['SUBSCRIPTION_REFUSED', PlayerErrorCode.SUBSCRIPTION_REFUSED],
+      ['CATALOG_PARSE_ERROR', PlayerErrorCode.CATALOG_PARSE_ERROR],
+      ['DATA_STREAM_RESET', PlayerErrorCode.DATA_STREAM_RESET],
+    ])('fails at once on a fatal %s, which a new session cannot fix', async (_name, code) => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+      const events = recordEvents(media, ATTEMPT_EVENTS);
+
+      await lose(emit, code);
+
+      expect(events).toEqual(['error']);
+      expect(media.error?.data).toEqual({ playaErrorCode: code, message: 'Session closed' });
+    });
+
+    it('fails at once on a fatal error before the first load reaches its metadata', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onError = vi.fn();
+
+      media.reconnect = true;
+      media.addEventListener('error', onError);
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      await lose(emit);
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(playerOptions).toHaveLength(1);
+    });
+
+    it('fails at once on an on-demand stream', async () => {
+      stubCatalog([ON_DEMAND_TRACK]);
+
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+      const events = recordEvents(media, ATTEMPT_EVENTS);
+
+      await lose(emit);
+
+      expect(events).toEqual(['error']);
+    });
+
+    it('ignores what the dead Player reports before it is released, and starts no second outage', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+      const events = recordEvents(media, [...ATTEMPT_EVENTS, 'timeupdate', 'canplay']);
+
+      emit('error', LOST);
+      emit('stall', STALL);
+      emit('playing', {});
+      emit('error', { ...LOST, code: PlayerErrorCode.CONTROL_STREAM_LOST });
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(events).toEqual(['emptied', 'waiting', 'loadstart']);
+      expect(playerOptions).toHaveLength(2);
+    });
+
+    it("ignores the dead Player's load rejecting once an attempt has started", async () => {
+      const emit = stubPlaya();
+      const loads = deferLoads();
+      const { media } = await playLive(emit);
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      const attempt = media.engine;
+
+      loads[0]!.reject(new Error('Session closed'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(media.engine).toBe(attempt);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('waits 1, 2, 4, 8, 8 and 8 s before the attempts, each failing on a rejected load', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+      const loads = deferLoads();
+
+      await lose(emit);
+
+      for (const [index, wait] of [1_000, 2_000, 4_000, 8_000, 8_000, 8_000].entries()) {
+        await vi.advanceTimersByTimeAsync(wait - 1);
+
+        expect(playerOptions).toHaveLength(index + 1);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(playerOptions).toHaveLength(index + 2);
+
+        loads[index]!.reject(new Error('Relay unreachable'));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+
+      expect(media.error).not.toBeNull();
+    });
+
+    it('jitters each wait by up to 20%', async () => {
+      const emit = stubPlaya();
+
+      await playLive(emit);
+      vi.mocked(Math.random).mockReturnValue(0);
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(799);
+
+      expect(playerOptions).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(playerOptions).toHaveLength(2);
+    });
+
+    it('fails an attempt that has not played after 15 s, and builds the next one after its wait', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+
+      deferLoads();
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      const attempt = media.engine;
+
+      await vi.advanceTimersByTimeAsync(14_999);
+
+      expect(media.engine).toBe(attempt);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(media.engine).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(playerOptions).toHaveLength(3);
+    });
+
+    it('fails an attempt on a fatal error after its catalog, before its first frame', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+      recover(emit, { frame: false });
+      emit('error', LOST);
+
+      expect(media.engine).toBeNull();
+      expect(media.error).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(playerOptions).toHaveLength(3);
+    });
+
+    it("counts a Player's fatal error and its rejected load as one failed attempt", async () => {
+      const emit = stubPlaya();
+
+      await playLive(emit);
+
+      const loads = deferLoads();
+
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+      emit('error', { ...LOST, code: PlayerErrorCode.LOAD_FAILED });
+      loads[0]!.reject(new Error('Load failed'));
+      await vi.advanceTimersByTimeAsync(1_999);
+
+      expect(playerOptions).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(playerOptions).toHaveLength(3);
+    });
+
+    it.each([
+      { settle: 'resolves', end: (load: PublicPromise<void>) => load.resolve() },
+      { settle: 'rejects', end: (load: PublicPromise<void>) => load.reject(new Error('Session closed')) },
+    ])('ignores a timed-out attempt whose load $settle once the next one has started', async ({ end }) => {
+      const emit = stubPlaya();
+      const { media, play } = await playLive(emit);
+      const loads = deferLoads();
+
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
+
+      const current = media.engine;
+
+      end(loads[0]!);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(media.engine).toBe(current);
+      expect(media.error).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+
+      loads[1]!.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(play).toHaveBeenCalledOnce();
+    });
+
+    it('keeps retrying when an attempt is refused, as the publisher may not be back yet', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+      emit('error', { ...LOST, code: PlayerErrorCode.SUBSCRIPTION_REFUSED });
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(playerOptions).toHaveLength(3);
+      expect(media.error).toBeNull();
+    });
+
+    it("stops at once when an attempt fails in a way a retry cannot fix, with the outage's error", async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+      const onError = vi.fn();
+
+      media.addEventListener('error', onError);
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000);
+      emit('error', { severity: 'fatal', code: PlayerErrorCode.CODEC_UNSUPPORTED, message: 'Codec unsupported' });
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(media.engine).toBeNull();
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_NETWORK,
+        data: {
+          playaErrorCode: PlayerErrorCode.CONNECTION_LOST,
+          reconnectAttempts: 1,
+          lastFailure: { playaErrorCode: PlayerErrorCode.CODEC_UNSUPPORTED, message: 'Codec unsupported' },
+        },
+      });
+    });
+
+    describe('giving up', () => {
+      it('reports one network error after 6 failed attempts, with what was tried, and no emptied', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+
+        deferLoads();
+        await lose(emit);
+
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await vi.advanceTimersByTimeAsync(31_000 + 6 * 15_000);
+
+        expect(events.filter((type) => type !== 'loadstart')).toEqual(['error']);
+        expect(events.filter((type) => type === 'loadstart')).toHaveLength(6);
+        expect(media.engine).toBeNull();
+        expect(media.currentSrc).toBe(SOURCE.url);
+        expect(media.paused).toBe(false);
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_NETWORK,
+          fatal: true,
+          message: MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK],
+          data: {
+            playaErrorCode: PlayerErrorCode.CONNECTION_LOST,
+            message: 'Session closed',
+            reconnectAttempts: 6,
+            lastFailure: { timedOut: true },
+          },
+        });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(playerOptions).toHaveLength(7);
+      });
+
+      it("reports the outage's code when the last attempt failed the same way", async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 1 });
+
+        await lose(emit, PlayerErrorCode.VIDEO_DECODE_ERROR);
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+        emit('error', { ...LOST, code: PlayerErrorCode.MEDIA_ELEMENT_WEDGED });
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_DECODE,
+          data: {
+            playaErrorCode: PlayerErrorCode.VIDEO_DECODE_ERROR,
+            reconnectAttempts: 1,
+            lastFailure: { playaErrorCode: PlayerErrorCode.MEDIA_ELEMENT_WEDGED },
+          },
+        });
+      });
+
+      it.each([
+        ['network', PlayerErrorCode.CONNECTION_LOST],
+        ['decode', PlayerErrorCode.MEDIA_ELEMENT_WEDGED],
+      ])('lets play() and pause() toggle paused after a %s error, as after metadata', async (_name, code) => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 0 });
+
+        await lose(emit, code);
+
+        expect(media.error?.data).toMatchObject({ reconnectAttempts: 0 });
+
+        const events = recordEvents(media, ['play', 'pause', 'waiting']);
+
+        media.pause();
+        const playing = media.play();
+        let settled = false;
+
+        playing.then(
+          () => (settled = true),
+          () => (settled = true)
+        );
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(settled).toBe(false);
+        expect(events).toEqual(['pause', 'play', 'waiting']);
+        expect(media.paused).toBe(false);
+
+        media.pause();
+
+        await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+      });
+
+      it('reports the error at once, capped, on the sixth outage within 10 minutes', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+
+        for (let outage = 0; outage < 5; outage++) {
+          await lose(emit);
+          await vi.advanceTimersByTimeAsync(10_000);
+          recover(emit);
+          await vi.advanceTimersByTimeAsync(30_000);
+        }
+
+        expect(media.error).toBeNull();
+
+        await lose(emit);
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_NETWORK,
+          data: { playaErrorCode: PlayerErrorCode.CONNECTION_LOST, reconnectAttempts: 0, capped: true },
+        });
+        expect(media.error?.data).not.toHaveProperty('lastFailure');
+        expect(playerOptions).toHaveLength(6);
+      });
+
+      it('lets an outage more than 10 minutes after the first through', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+
+        for (let outage = 0; outage < 5; outage++) {
+          await lose(emit);
+          await vi.advanceTimersByTimeAsync(1_000);
+          recover(emit);
+          await vi.advanceTimersByTimeAsync(130_000);
+        }
+
+        await lose(emit);
+
+        expect(media.error).toBeNull();
+      });
+    });
+
+    describe('budget', () => {
+      it('starts again from the first wait for an outage 30 s after a success', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 2 });
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
+        recover(emit);
+        await vi.advanceTimersByTimeAsync(30_000);
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(playerOptions).toHaveLength(4);
+        expect(media.error).toBeNull();
+      });
+
+      it('carries the attempts used into an outage within 30 s of a success', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 2 });
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
+        recover(emit);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await lose(emit);
+
+        expect(media.error?.data).toMatchObject({ reconnectAttempts: 2 });
+        expect(playerOptions).toHaveLength(3);
+      });
+
+      it('starts again for a new source', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 1 });
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit);
+        media.load();
+        await nextEvent(media, 'loadstart');
+        recover(emit);
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(playerOptions).toHaveLength(4);
+        expect(media.error).toBeNull();
+      });
+
+      it('keeps the attempts used when set again to an equal options object', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 2 });
+
+        deferLoads();
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000 + 15_000);
+        media.reconnect = { attempts: 2 };
+        await vi.advanceTimersByTimeAsync(2_000 + 15_000);
+
+        expect(media.error?.data).toMatchObject({ reconnectAttempts: 2 });
+        expect(playerOptions).toHaveLength(3);
+      });
+
+      it('takes the attempts, waits and attempt timeout from an options object', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 2, delaysMs: [100], attemptTimeoutMs: 500 });
+
+        deferLoads();
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(playerOptions).toHaveLength(2);
+
+        await vi.advanceTimersByTimeAsync(500 + 100);
+
+        expect(playerOptions).toHaveLength(3);
+
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(media.error?.data).toMatchObject({ reconnectAttempts: 2, lastFailure: { timedOut: true } });
+      });
+
+      it('reports the error at once when turned off during an outage', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        media.reconnect = false;
+
+        expect(events).toEqual(['emptied', 'waiting', 'loadstart', 'error']);
+        expect(media.engine).toBeNull();
+        expect(media.error?.data).toMatchObject({ reconnectAttempts: 1, lastFailure: undefined });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(playerOptions).toHaveLength(2);
+      });
+    });
+
+    describe('paused intent', () => {
+      it('comes back paused, without play(), once the new Player has its catalog, and keeps the edge moving', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+        media.reconnect = true;
+        await playThenPause(media, emit);
+        play.mockClear();
+        await lose(emit);
+
+        const events = recordEvents(media, [...ATTEMPT_EVENTS, 'progress']);
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(events).toEqual(['loadstart', 'progress']);
+        expect(play).not.toHaveBeenCalled();
+        expect(media.paused).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(15_000);
+
+        expect(media.engine).not.toBeNull();
+        expect(playerOptions).toHaveLength(2);
+      });
+
+      it('stops the resume but not the retries on pause()', async () => {
+        const emit = stubPlaya();
+        const { media, play } = await playLive(emit);
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await lose(emit);
+        media.pause();
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+
+        expect(events).toEqual(['emptied', 'waiting', 'pause', 'loadstart']);
+        expect(play).not.toHaveBeenCalled();
+        expect(media.paused).toBe(true);
+      });
+
+      it('fires play and waiting on play() during an outage, and resolves once the new Player plays', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+        media.reconnect = true;
+        await playThenPause(media, emit);
+        play.mockClear();
+        await lose(emit);
+
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+        const playing = media.play();
+        let resolved = false;
+
+        playing.then(() => (resolved = true));
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(events).toEqual(['play', 'waiting', 'loadstart']);
+        expect(play).toHaveBeenCalledOnce();
+        expect(resolved).toBe(false);
+
+        recover(emit);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(events).toEqual(['play', 'waiting', 'loadstart', 'playing']);
+        expect(resolved).toBe(true);
+      });
+
+      it('plays a new Player that has loaded on play() during its attempt', async () => {
+        const emit = stubPlaya();
+        const media = setup();
+        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+        media.reconnect = true;
+        await playThenPause(media, emit);
+        play.mockClear();
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        media.pause();
+        emit('statechange', { state: 'loading' });
+        media.play().catch(noop);
+
+        expect(play).toHaveBeenCalledOnce();
+      });
+
+      it('keeps a play() pending through a failed attempt, and at the give-up until pause()', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit, { attempts: 2 });
+
+        deferLoads();
+        await lose(emit);
+
+        const playing = media.play();
+        let settled = false;
+
+        playing.then(
+          () => (settled = true),
+          () => (settled = true)
+        );
+        await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000 + 15_000);
+
+        expect(media.error).not.toBeNull();
+        expect(settled).toBe(false);
+
+        media.pause();
+
+        await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+      });
+    });
+
+    describe('blocked resume', () => {
+      it('turns paused true with a pause when the <video> stays paused after the first frame on CMAF', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+        const pause = vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
+
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit);
+
+        const events = recordEvents(media, ['timeupdate', 'pause']);
+
+        emit('timeupdate', { currentTime: 12_600 });
+
+        expect(pause).toHaveBeenCalledOnce();
+        expect(media.paused).toBe(true);
+        expect(events).toEqual(['timeupdate', 'pause', 'timeupdate']);
+      });
+
+      it.each([
+        { name: 'the <video> plays', mediaType: 'video' as const, playing: true },
+        { name: 'the stream is LOC', mediaType: 'canvas' as const, playing: false },
+      ])('keeps playing when $name', async ({ mediaType, playing }) => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+        const pause = vi.spyOn(Player.prototype, 'pause');
+
+        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        Object.defineProperty(media.target, 'paused', { configurable: true, value: !playing });
+        recover(emit);
+        emit('timeupdate', { currentTime: 12_600 });
+
+        expect(pause).not.toHaveBeenCalled();
+        expect(media.paused).toBe(false);
+      });
+    });
+
+    describe('cancellation', () => {
+      it.each([
+        { name: 'a new source', end: (media: OpenMoqAdapter) => (media.source = { ...SOURCE, url: OTHER_URL }) },
+        { name: 'load()', end: (media: OpenMoqAdapter) => media.load() },
+        { name: 'detach()', end: (media: OpenMoqAdapter) => media.detach() },
+      ])('ends the outage on $name during a wait or an attempt', async ({ end }) => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+        const loads = deferLoads();
+        const destroy = vi.spyOn(Player.prototype, 'destroy');
+        const onError = vi.fn();
+
+        media.addEventListener('error', onError);
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        const attempt = media.engine;
+
+        end(media);
+        loads[0]!.reject(new Error('Player destroyed'));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(destroy.mock.contexts).toContain(attempt);
+
+        const players = playerOptions.length;
+
+        await vi.advanceTimersByTimeAsync(120_000);
+
+        expect(playerOptions).toHaveLength(players);
+        expect(onError).not.toHaveBeenCalled();
+      });
+
+      it('rejects a play() pending during an outage with AbortError on a new source', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+
+        await lose(emit);
+
+        const playing = media.play();
+
+        media.source = { ...SOURCE, url: OTHER_URL };
+
+        await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+      });
+    });
+
+    it("mirrors the new Player's levels into the tracks after an outage", async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit);
+
+      emit('levelsloaded', { levels: [level(0, 'video-720p'), level(1, 'video-360p')] });
+
+      expect(media.videoRenditions.length).toBe(2);
+
+      await lose(emit);
+
+      expect(media.videoRenditions.length).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      recover(emit);
+      emit('levelsloaded', { levels: [level(0, 'video-720p')] });
+
+      expect(media.videoRenditions.length).toBe(1);
+    });
+
+    it('warns when an outage starts, on each attempt and at the give-up', async () => {
+      const emit = stubPlaya();
+      const { media } = await playLive(emit, { attempts: 1 });
+      const warn = vi.mocked(console.warn);
+
+      warn.mockClear();
+      deferLoads();
+      await lose(emit);
+      await vi.advanceTimersByTimeAsync(1_000 + 15_000);
+
+      expect(media.error).not.toBeNull();
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        expect.stringContaining('0x1003: Session closed'),
+        expect.stringContaining('Reconnecting (attempt 1/1 in 1000 ms)'),
+        expect.stringContaining('Gave up reconnecting after 1 attempts'),
+      ]);
+    });
+  });
+
   describe('live state', () => {
     it('is unknown with every live value NaN before metadata', async () => {
       stubPlaya();

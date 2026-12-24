@@ -1,2 +1,7 @@
 export * from './adapter';
-export type { OpenMoqAdapter, OpenMoqAdapterProps, OpenMoqSource } from '@videojs/openmoq-video';
+export type {
+  OpenMoqAdapter,
+  OpenMoqAdapterProps,
+  OpenMoqReconnectOptions,
+  OpenMoqSource,
+} from '@videojs/openmoq-video';

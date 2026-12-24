@@ -48,13 +48,36 @@ recoverable Playa error leaves `error` unset.
 
 A browser Playa cannot play in (no WebTransport in a secure context, or no decoder) fails with code 4 before it
 connects, with no `loadstart`, and Playa's support report in `error.data.support`. A relay that closes the session
-also ends with a network error: Playa treats the closed session as terminal, so a new `source` is needed to play again.
+also ends with a network error: Playa treats the closed session as terminal and never opens a new one, so without
+`reconnect` (below) a new `source` is needed to play again.
 
 As on a `<video>`, a fatal error leaves `paused` as it was, and `pause()` and `play()` still toggle it but play
 nothing; a new `source` or `load()` connects again. A source that is not supported (4), or that fails before its
 metadata loads, cannot play: `play()` rejects with `NotSupportedError`, as on a `<video>`. A failure before metadata
 keeps the code above, though, so a relay that cannot be reached is still a network error (2), where a `<video>` would
 report source not supported (4).
+
+## Reconnection
+
+Set `reconnect` (the `reconnect` attribute on `<openmoq-video>`) to build new Players after a fatal error instead of
+failing. It applies only to a live stream that has loaded its metadata, and only to errors a new session can fix: a
+lost connection, a starved stream, a wedged media element or an unrecoverable gap, a decoder failure, and a failed seek.
+A first load that fails, an on-demand stream, and a codec or catalog the browser cannot play still fail at once.
+
+- The media fires `emptied` once, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
+  keeps its value: a stream that was playing resumes at live on the new Player's first frame, and one that was paused
+  comes back paused once its catalog loads. `play()` and `pause()` during the outage take effect on that Player.
+- Up to 6 attempts follow waits of 1, 2, 4, 8, 8 and 8 s, each with ±20% jitter, and an attempt that has not played
+  within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet.
+  An object tunes the budget: `{ attempts, delaysMs, attemptTimeoutMs }`. The attempts used count again from zero for
+  an outage that starts 30 s or more after the last reconnect, or after a new `source` or `load()`.
+- Once the attempts run out, `error` reports a network error (2) if the last attempt could not connect, was refused or
+  timed out, and otherwise the code of the error that started the outage. `error.data` adds `reconnectAttempts` and
+  `lastFailure` to `playaErrorCode` and `message`. More than 5 outages within 10 minutes report the error at once, with
+  `capped: true`. Either way the error counts as after metadata, so `play()` does not reject with `NotSupportedError`
+  unless the code is 4. Turning `reconnect` off during an outage reports the error at once.
+- The new Player starts at the live edge. A rendition, audio track or view picked before the outage goes back to
+  automatic or the default.
 
 ## Status
 
@@ -63,6 +86,10 @@ window of a stream that publishes an MSF media timeline (verified on CMAF and LO
 Its exports are internal and may change without a major release.
 
 ## Known limitations
+
+- Playa does not report a `<video>.play()` the browser's autoplay policy refuses. After a reconnect on CMAF, the adapter
+  checks the `<video>` on the first time update after its first frame and pauses if it is still paused. On LOC, a
+  suspended `AudioContext` is not exposed, so a reconnected stream can play its picture without sound.
 
 - Playa jumps to live only while playing, so before any seek a seek to live while paused settles where it is, with one
   `seeking` and one `seeked` and no error, and takes effect on play, which resumes at live. After a seek, including the
