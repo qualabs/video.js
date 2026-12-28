@@ -7,9 +7,7 @@ import { MediaAttachMixin } from '../../store/media-attach-mixin';
 const OpenMoqMediaElement = CustomMediaElement('video', OpenMoqAdapter);
 
 class OpenMoqCustomMediaElement extends OpenMoqMediaElement {
-  // Declared here rather than in `static properties`, and read from the base, so that the `reconnect` property keeps
-  // reaching the adapter as-is: the generic path would write an options object to the attribute as a string and read
-  // it back as `true`.
+  // Not in `static properties`, which would round-trip an options object through the attribute as `true`.
   static override get observedAttributes(): string[] {
     return [...OpenMoqMediaElement.observedAttributes, 'reconnect'];
   }

@@ -1008,7 +1008,6 @@ describe('OpenMoqAdapter', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
-    /** A live stream playing from its first frame, with `reconnect` set. */
     async function playLive(emit: ReturnType<typeof stubPlaya>, reconnect: OpenMoqAdapter['reconnect'] = true) {
       const media = setup();
       const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
@@ -1019,26 +1018,26 @@ describe('OpenMoqAdapter', () => {
       return { media, play };
     }
 
-    /** A fatal error from the current Player, then the microtask that releases it. */
-    async function lose(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErrorCode.CONNECTION_LOST) {
+    async function failCurrentPlayer(
+      emit: ReturnType<typeof stubPlaya>,
+      code: number = PlayerErrorCode.CONNECTION_LOST
+    ) {
       emit('error', { ...LOST, code });
       await vi.advanceTimersByTimeAsync(0);
     }
 
-    /** Playa's pause from `playing`, after which it reports `paused`. */
-    function stubPause(emit: ReturnType<typeof stubPlaya>) {
+    function stubPlayerPause(emit: ReturnType<typeof stubPlaya>) {
       return vi.spyOn(Player.prototype, 'pause').mockImplementation(() => {
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('paused');
         emit('pause', {});
       });
     }
 
-    /** An attempt's Player up to the catalog, and then its first frame. */
-    function recover(emit: ReturnType<typeof stubPlaya>, { frame = true } = {}) {
+    function loadAttempt(emit: ReturnType<typeof stubPlaya>, { firstFrame = true } = {}) {
       emit('statechange', { state: 'loading' });
       emit('ready', READY);
 
-      if (frame) emit('playing', {});
+      if (firstFrame) emit('playing', {});
     }
 
     describe('when off', () => {
@@ -1047,7 +1046,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit, false);
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(OpenMoqAdapter.defaultProps.reconnect).toBe(false);
@@ -1074,7 +1073,7 @@ describe('OpenMoqAdapter', () => {
         const destroy = vi.spyOn(Player.prototype, 'destroy');
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
-        await lose(emit, code);
+        await failCurrentPlayer(emit, code);
         media.volume = 0.5;
 
         expect(events).toEqual(['emptied', 'waiting']);
@@ -1095,7 +1094,7 @@ describe('OpenMoqAdapter', () => {
         expect(play).toHaveBeenCalledOnce();
         expect(media.currentSrc).toBe(SOURCE.url);
 
-        recover(emit);
+        loadAttempt(emit);
 
         expect(events).toEqual(['emptied', 'waiting', 'loadstart', 'playing']);
         expect(media.readyState).toBe(MediaReadyState.HAVE_ENOUGH_DATA);
@@ -1114,7 +1113,7 @@ describe('OpenMoqAdapter', () => {
       const { media } = await playLive(emit);
       const events = recordEvents(media, ATTEMPT_EVENTS);
 
-      await lose(emit, code);
+      await failCurrentPlayer(emit, code);
 
       expect(events).toEqual(['error']);
       expect(media.error?.data).toEqual({ playaErrorCode: code, message: 'Session closed' });
@@ -1126,12 +1125,12 @@ describe('OpenMoqAdapter', () => {
 
       vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([]);
-      await lose(emit);
+      await failCurrentPlayer(emit);
 
       const playing = media.play();
 
       await vi.advanceTimersByTimeAsync(1_000);
-      recover(emit, { frame: false });
+      loadAttempt(emit, { firstFrame: false });
       await vi.advanceTimersByTimeAsync(15_000);
 
       await expect(playing).resolves.toBeUndefined();
@@ -1151,7 +1150,7 @@ describe('OpenMoqAdapter', () => {
       media.addEventListener('error', onError);
       media.source = SOURCE;
       await nextEvent(media, 'loadstart');
-      await lose(emit);
+      await failCurrentPlayer(emit);
 
       expect(onError).toHaveBeenCalledOnce();
       expect(playerOptions).toHaveLength(1);
@@ -1164,7 +1163,7 @@ describe('OpenMoqAdapter', () => {
       const { media } = await playLive(emit);
       const events = recordEvents(media, ATTEMPT_EVENTS);
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
 
       expect(events).toEqual(['error']);
     });
@@ -1191,7 +1190,7 @@ describe('OpenMoqAdapter', () => {
       const onError = vi.fn();
 
       media.addEventListener('error', onError);
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
 
       const attempt = media.engine;
@@ -1208,7 +1207,7 @@ describe('OpenMoqAdapter', () => {
       const { media } = await playLive(emit);
       const loads = deferLoads();
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
 
       for (const [index, wait] of [1_000, 2_000, 4_000, 8_000, 8_000, 8_000].entries()) {
         await vi.advanceTimersByTimeAsync(wait - 1);
@@ -1231,7 +1230,7 @@ describe('OpenMoqAdapter', () => {
 
       await playLive(emit);
       vi.mocked(Math.random).mockReturnValue(0);
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(799);
 
       expect(playerOptions).toHaveLength(1);
@@ -1246,7 +1245,7 @@ describe('OpenMoqAdapter', () => {
       const { media } = await playLive(emit);
 
       deferLoads();
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
 
       const attempt = media.engine;
@@ -1268,9 +1267,9 @@ describe('OpenMoqAdapter', () => {
       const emit = stubPlaya();
       const { media } = await playLive(emit);
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
-      recover(emit, { frame: false });
+      loadAttempt(emit, { firstFrame: false });
       emit('error', LOST);
 
       expect(media.engine).toBeNull();
@@ -1288,7 +1287,7 @@ describe('OpenMoqAdapter', () => {
 
       const loads = deferLoads();
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
       emit('error', { ...LOST, code: PlayerErrorCode.LOAD_FAILED });
       loads[0]!.reject(new Error('Load failed'));
@@ -1309,7 +1308,7 @@ describe('OpenMoqAdapter', () => {
       const { media, play } = await playLive(emit);
       const loads = deferLoads();
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
 
       const current = media.engine;
@@ -1331,7 +1330,7 @@ describe('OpenMoqAdapter', () => {
       const emit = stubPlaya();
       const { media } = await playLive(emit);
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
       emit('error', { ...LOST, code: PlayerErrorCode.SUBSCRIPTION_REFUSED });
       await vi.advanceTimersByTimeAsync(2_000);
@@ -1346,7 +1345,7 @@ describe('OpenMoqAdapter', () => {
       const onError = vi.fn();
 
       media.addEventListener('error', onError);
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000);
       emit('error', { severity: 'fatal', code: PlayerErrorCode.CODEC_UNSUPPORTED, message: 'Codec unsupported' });
 
@@ -1368,7 +1367,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit);
 
         deferLoads();
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
@@ -1400,9 +1399,9 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit, { attempts: 1 });
 
-        await lose(emit, PlayerErrorCode.VIDEO_DECODE_ERROR);
+        await failCurrentPlayer(emit, PlayerErrorCode.VIDEO_DECODE_ERROR);
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         emit('error', { ...LOST, code: PlayerErrorCode.MEDIA_ELEMENT_WEDGED });
 
         expect(media.error).toMatchObject({
@@ -1422,7 +1421,7 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit, { attempts: 0 });
 
-        await lose(emit, code);
+        await failCurrentPlayer(emit, code);
 
         expect(media.error?.data).toMatchObject({ reconnectAttempts: 0 });
 
@@ -1457,15 +1456,15 @@ describe('OpenMoqAdapter', () => {
           const { media } = await playLive(emit);
 
           for (let outage = 0; outage < 5; outage++) {
-            await lose(emit);
+            await failCurrentPlayer(emit);
             await vi.advanceTimersByTimeAsync(10_000);
-            recover(emit);
+            loadAttempt(emit);
             await vi.advanceTimersByTimeAsync(gapMs);
           }
 
           expect(media.error).toBeNull();
 
-          await lose(emit);
+          await failCurrentPlayer(emit);
 
           expect(media.error).toMatchObject({
             code: MediaError.MEDIA_ERR_NETWORK,
@@ -1481,13 +1480,13 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit);
 
         for (let outage = 0; outage < 5; outage++) {
-          await lose(emit);
+          await failCurrentPlayer(emit);
           await vi.advanceTimersByTimeAsync(1_000);
-          recover(emit);
+          loadAttempt(emit);
           await vi.advanceTimersByTimeAsync(130_000);
         }
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         expect(media.error).toBeNull();
       });
@@ -1498,11 +1497,11 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit, { attempts: 2 });
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
-        recover(emit);
+        loadAttempt(emit);
         await vi.advanceTimersByTimeAsync(30_000);
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
 
         expect(playerOptions).toHaveLength(4);
@@ -1513,11 +1512,11 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit, { attempts: 2 });
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000 + 15_000 + 2_000);
-        recover(emit);
+        loadAttempt(emit);
         await vi.advanceTimersByTimeAsync(10_000);
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         expect(media.error?.data).toMatchObject({ reconnectAttempts: 2 });
         expect(playerOptions).toHaveLength(3);
@@ -1527,13 +1526,13 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit, { attempts: 1 });
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit);
+        loadAttempt(emit);
         media.load();
         await nextEvent(media, 'loadstart');
-        recover(emit);
-        await lose(emit);
+        loadAttempt(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
 
         expect(playerOptions).toHaveLength(4);
@@ -1545,7 +1544,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit, { attempts: 2 });
 
         deferLoads();
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000 + 15_000);
         media.reconnect = { attempts: 2 };
         await vi.advanceTimersByTimeAsync(2_000 + 15_000);
@@ -1559,7 +1558,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit, { attempts: 2, delaysMs: [100], attemptTimeoutMs: 500 });
 
         deferLoads();
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(100);
 
         expect(playerOptions).toHaveLength(2);
@@ -1578,7 +1577,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit);
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
         media.reconnect = false;
 
@@ -1593,10 +1592,12 @@ describe('OpenMoqAdapter', () => {
     });
 
     describe('right after a reconnect', () => {
-      /** A paused CMAF stream whose outage ended at the new Player's catalog, without play(). */
-      async function recoverPaused(
+      async function reconnectPausedCmaf(
         emit: ReturnType<typeof stubPlaya>,
-        { reconnect = true as OpenMoqAdapter['reconnect'], code = PlayerErrorCode.CONNECTION_LOST as number } = {}
+        {
+          reconnect = true,
+          code = PlayerErrorCode.CONNECTION_LOST,
+        }: { reconnect?: OpenMoqAdapter['reconnect']; code?: number } = {}
       ) {
         const media = setup();
 
@@ -1604,10 +1605,10 @@ describe('OpenMoqAdapter', () => {
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
         media.reconnect = reconnect;
         await playThenPause(media, emit);
-        await lose(emit, code);
+        await failCurrentPlayer(emit, code);
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
 
         return media;
       }
@@ -1619,19 +1620,19 @@ describe('OpenMoqAdapter', () => {
         'counts a publisher that never comes back, each attempt ending in $name, as one outage of 6 attempts',
         async ({ code, after }) => {
           const emit = stubPlaya();
-          const media = await recoverPaused(emit);
+          const media = await reconnectPausedCmaf(emit);
 
           for (const wait of [2_000, 4_000, 8_000, 8_000, 8_000]) {
             await vi.advanceTimersByTimeAsync(after);
-            await lose(emit, code);
+            await failCurrentPlayer(emit, code);
             await vi.advanceTimersByTimeAsync(wait);
-            recover(emit, { frame: false });
+            loadAttempt(emit, { firstFrame: false });
           }
 
           expect(media.error).toBeNull();
 
           await vi.advanceTimersByTimeAsync(after);
-          await lose(emit, code);
+          await failCurrentPlayer(emit, code);
 
           expect(media.error).toMatchObject({
             code: MediaError.MEDIA_ERR_NETWORK,
@@ -1649,17 +1650,17 @@ describe('OpenMoqAdapter', () => {
 
       it('reports a network error when a smaller budget runs out right after a reconnect from a decode error', async () => {
         const emit = stubPlaya();
-        const media = await recoverPaused(emit, {
+        const media = await reconnectPausedCmaf(emit, {
           reconnect: { attempts: 2 },
           code: PlayerErrorCode.VIDEO_DECODE_ERROR,
         });
 
         await vi.advanceTimersByTimeAsync(10_000);
-        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await failCurrentPlayer(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
         await vi.advanceTimersByTimeAsync(2_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(10_000);
-        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await failCurrentPlayer(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
 
         expect(media.error).toMatchObject({
           code: MediaError.MEDIA_ERR_NETWORK,
@@ -1674,36 +1675,36 @@ describe('OpenMoqAdapter', () => {
 
       it('leaves 4 more outages within 10 minutes after one that took 4 attempts', async () => {
         const emit = stubPlaya();
-        const media = await recoverPaused(emit);
+        const media = await reconnectPausedCmaf(emit);
 
         for (const wait of [2_000, 4_000, 8_000]) {
           await vi.advanceTimersByTimeAsync(10_000);
-          await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+          await failCurrentPlayer(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
           await vi.advanceTimersByTimeAsync(wait);
-          recover(emit, { frame: false });
+          loadAttempt(emit, { firstFrame: false });
         }
 
         for (let outage = 0; outage < 4; outage++) {
           await vi.advanceTimersByTimeAsync(30_000);
-          await lose(emit);
+          await failCurrentPlayer(emit);
           await vi.advanceTimersByTimeAsync(1_000);
-          recover(emit, { frame: false });
+          loadAttempt(emit, { firstFrame: false });
         }
 
         expect(media.error).toBeNull();
 
         await vi.advanceTimersByTimeAsync(30_000);
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         expect(media.error?.data).toMatchObject({ capped: true });
       });
 
       it('reports a refusal 30 s after a reconnect at once', async () => {
         const emit = stubPlaya();
-        const media = await recoverPaused(emit);
+        const media = await reconnectPausedCmaf(emit);
 
         await vi.advanceTimersByTimeAsync(30_000);
-        await lose(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
+        await failCurrentPlayer(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
 
         expect(media.error).toMatchObject({
           code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
@@ -1714,12 +1715,12 @@ describe('OpenMoqAdapter', () => {
 
       it('reports a refusal at once after a new source, even within 30 s of a reconnect', async () => {
         const emit = stubPlaya();
-        const media = await recoverPaused(emit);
+        const media = await reconnectPausedCmaf(emit);
 
         media.load();
         await nextEvent(media, 'loadstart');
-        recover(emit, { frame: false });
-        await lose(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
+        loadAttempt(emit, { firstFrame: false });
+        await failCurrentPlayer(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
 
         expect(media.error?.data).toMatchObject({ playaErrorCode: PlayerErrorCode.ALL_TRACKS_REFUSED });
         expect(playerOptions).toHaveLength(3);
@@ -1735,12 +1736,12 @@ describe('OpenMoqAdapter', () => {
         media.reconnect = true;
         await playThenPause(media, emit);
         play.mockClear();
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         const events = recordEvents(media, [...ATTEMPT_EVENTS, 'progress']);
 
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(1_000);
 
         expect(events).toEqual(['loadstart', 'progress']);
@@ -1758,10 +1759,10 @@ describe('OpenMoqAdapter', () => {
         const { media, play } = await playLive(emit);
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
         media.pause();
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
 
         expect(events).toEqual(['emptied', 'waiting', 'pause', 'loadstart']);
         expect(play).not.toHaveBeenCalled();
@@ -1779,9 +1780,9 @@ describe('OpenMoqAdapter', () => {
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
         vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video')]);
         vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         media.pause();
         await vi.advanceTimersByTimeAsync(15_000);
 
@@ -1802,19 +1803,19 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit);
 
-        stubPause(emit);
-        await lose(emit);
+        stubPlayerPause(emit);
+        await failCurrentPlayer(emit);
 
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
         await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         media.pause();
         await vi.advanceTimersByTimeAsync(10_000);
-        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await failCurrentPlayer(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
         await vi.advanceTimersByTimeAsync(2_500);
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(15_000);
 
         expect(events).toEqual(['loadstart', 'pause', 'loadstart']);
@@ -1834,14 +1835,14 @@ describe('OpenMoqAdapter', () => {
 
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
         vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video')]);
-        stubPause(emit);
-        await lose(emit);
+        stubPlayerPause(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
 
         expect(play).toHaveBeenCalledOnce();
 
         media.pause();
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(15_000);
 
         expect(playerOptions).toHaveLength(2);
@@ -1860,8 +1861,8 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media, play } = await playLive(emit);
 
-        stubPause(emit);
-        await lose(emit);
+        stubPlayerPause(emit);
+        await failCurrentPlayer(emit);
 
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
@@ -1870,12 +1871,12 @@ describe('OpenMoqAdapter', () => {
         expect(play).toHaveBeenCalledOnce();
 
         media.pause();
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(10_000);
-        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await failCurrentPlayer(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
         await vi.advanceTimersByTimeAsync(2_000);
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
-        recover(emit, { frame: false });
+        loadAttempt(emit, { firstFrame: false });
         await vi.advanceTimersByTimeAsync(15_000);
 
         expect(events).toEqual(['loadstart', 'pause', 'loadstart']);
@@ -1894,7 +1895,7 @@ describe('OpenMoqAdapter', () => {
         media.reconnect = true;
         await playThenPause(media, emit);
         play.mockClear();
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         const events = recordEvents(media, ATTEMPT_EVENTS);
         const playing = media.play();
@@ -1907,7 +1908,7 @@ describe('OpenMoqAdapter', () => {
         expect(play).toHaveBeenCalledOnce();
         expect(resolved).toBe(false);
 
-        recover(emit);
+        loadAttempt(emit);
         await vi.advanceTimersByTimeAsync(0);
 
         expect(events).toEqual(['play', 'waiting', 'loadstart', 'playing']);
@@ -1922,7 +1923,7 @@ describe('OpenMoqAdapter', () => {
         media.reconnect = true;
         await playThenPause(media, emit);
         play.mockClear();
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
         media.pause();
         emit('statechange', { state: 'loading' });
@@ -1936,7 +1937,7 @@ describe('OpenMoqAdapter', () => {
         const { media } = await playLive(emit, { attempts: 2 });
 
         deferLoads();
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         const playing = media.play();
         let settled = false;
@@ -1969,7 +1970,7 @@ describe('OpenMoqAdapter', () => {
         const onError = vi.fn();
 
         media.addEventListener('error', onError);
-        await lose(emit);
+        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
 
         const attempt = media.engine;
@@ -1992,7 +1993,7 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit);
 
-        await lose(emit);
+        await failCurrentPlayer(emit);
 
         const playing = media.play();
 
@@ -2010,12 +2011,12 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.videoRenditions.length).toBe(2);
 
-      await lose(emit);
+      await failCurrentPlayer(emit);
 
       expect(media.videoRenditions.length).toBe(0);
 
       await vi.advanceTimersByTimeAsync(1_000);
-      recover(emit);
+      loadAttempt(emit);
       emit('levelsloaded', { levels: [level(0, 'video-720p')] });
 
       expect(media.videoRenditions.length).toBe(1);
@@ -2028,7 +2029,7 @@ describe('OpenMoqAdapter', () => {
 
       warn.mockClear();
       deferLoads();
-      await lose(emit);
+      await failCurrentPlayer(emit);
       await vi.advanceTimersByTimeAsync(1_000 + 15_000);
 
       expect(media.error).not.toBeNull();
