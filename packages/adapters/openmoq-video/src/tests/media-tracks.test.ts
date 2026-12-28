@@ -1640,6 +1640,23 @@ describe('OpenMoqMediaTracksMixin', () => {
         expect(media.videoTracks.getTrackById('booth')!.selected).toBe(true);
       });
 
+      it('gives the view step its own budget after a slow program step', async () => {
+        const { media, player, warn } = setupRefused();
+
+        player.deferSelections();
+        player.selectView.mockRejectedValueOnce(new Error(BUSY));
+        media.videoTracks.getTrackById('tactical')!.selected = true;
+        await vi.advanceTimersByTimeAsync(4_950);
+        player.pendingSelections[0]!.land();
+        await vi.advanceTimersByTimeAsync(100);
+        player.pendingSelections[0]!.land();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.selectView).toHaveBeenCalledTimes(2);
+        expect(player.currentView).toBe('tactical');
+        expect(warn).not.toHaveBeenCalled();
+      });
+
       it('stops retrying a pick the viewer replaced during the wait', async () => {
         const { media, player, warn } = setupRefused();
 

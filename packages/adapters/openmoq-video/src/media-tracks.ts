@@ -214,7 +214,7 @@ export function OpenMoqMediaTracksMixin<Base extends Constructor<MediaTracksHost
       try {
         if (!this.#firstFrame) await onEvent(this, 'loadeddata', { signal });
 
-        await selectViewWithRetry(engine, videoSwitch.target, signal);
+        await selectView(engine, videoSwitch.target, signal);
       } catch (cause) {
         if (videoSwitch !== this.#switch) return;
 
@@ -513,14 +513,33 @@ function levelsSummary(levels: readonly Level[]): string {
   return [...new Set(levels.map((level) => level.label))].join(' / ');
 }
 
+// Playa rejects a view of another program, so the program is adopted first, then the view if Playa picked another. Each
+// step gets its own retries, as Playa may take up to 10 s to commit one.
+async function selectView(engine: Player, id: string, signal: AbortSignal) {
+  const program = engine.programs.find((candidate) => candidate.views.some((view) => view.id === id));
+  if (!program) throw new RangeError(`Unknown view ${id}`);
+
+  if (program.id !== engine.currentProgram) {
+    await selectWithRetry(engine, signal, () =>
+      engine.selectProgram(program.id, { ...sameClockMap(engine, true, signal), signal })
+    );
+  }
+
+  if (engine.currentView !== id) {
+    await selectWithRetry(engine, signal, () =>
+      engine.selectView(id, { ...sameClockMap(engine, false, signal), signal })
+    );
+  }
+}
+
 // Retries what Playa refuses only while something else settles: an operation in flight, including the undo of a
 // cancelled retype, which ends without an event, or a timeline reference that moved during preparation.
-async function selectViewWithRetry(engine: Player, id: string, signal: AbortSignal) {
+async function selectWithRetry(engine: Player, signal: AbortSignal, select: () => Promise<void>) {
   const deadline = performance.now() + RETRY_BUDGET_MS;
 
   for (const delay of RETRY_DELAYS_MS) {
     try {
-      return await selectView(engine, id, signal);
+      return await select();
     } catch (cause) {
       if (signal.aborted || !isTransientRefusal(cause) || performance.now() + delay > deadline) throw cause;
     }
@@ -528,7 +547,7 @@ async function selectViewWithRetry(engine: Player, id: string, signal: AbortSign
     await wakeAfter(engine, delay, signal);
   }
 
-  return selectView(engine, id, signal);
+  return select();
 }
 
 // Playa refuses a selection with a plain `Error` and no code (`packages/player/src/player.ts` at fcab895: busy at 7039,
@@ -553,20 +572,6 @@ async function wakeAfter(engine: Player, delay: number, signal: AbortSignal) {
     signal.throwIfAborted();
   } finally {
     for (const unsubscribe of unsubscribes) unsubscribe();
-  }
-}
-
-// Playa rejects a view of another program, so the program is adopted first, then the view if Playa picked another.
-async function selectView(engine: Player, id: string, signal: AbortSignal) {
-  const program = engine.programs.find((candidate) => candidate.views.some((view) => view.id === id));
-  if (!program) throw new RangeError(`Unknown view ${id}`);
-
-  if (program.id !== engine.currentProgram) {
-    await engine.selectProgram(program.id, { ...sameClockMap(engine, true, signal), signal });
-  }
-
-  if (engine.currentView !== id) {
-    await engine.selectView(id, { ...sameClockMap(engine, false, signal), signal });
   }
 }
 
