@@ -68,8 +68,9 @@ fail at once.
 - The media fires `emptied` once, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
   keeps its value: a stream that was playing resumes at live on the new Player's first frame (audio-only LOC, which has
   no frames, once its catalog loads), and one that was paused comes back paused once its catalog loads. `play()` and
-  `pause()` during the outage take effect on that Player, and a `pause()` once it has its catalog ends the outage, with
-  the next `play()` at live.
+  `pause()` during the outage take effect on that Player. On LOC, a `pause()` once it has its catalog ends the outage,
+  with the next `play()` at live. On CMAF, Playa fails a Player paused before its first frame, so the outage continues
+  and a later attempt comes back paused.
 - Up to 6 attempts follow waits of 1, 2, 4, 8, 8 and 8 s, each with ±20% jitter, and an attempt that has not played
   within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet.
   An object tunes the budget: `{ attempts, delaysMs, attemptTimeoutMs }`. The attempts used count again from zero for
@@ -102,6 +103,8 @@ Its exports are internal and may change without a major release.
   fetch that point (for example, once the relay has dropped it). From the first seek, this one included, until the next
   load, Playa no longer follows live on its own: it does not catch up or jump to live when playback falls behind, and
   resumes each pause where it paused. A seek to live still reaches the edge by seeking to the newest entry.
+- On CMAF, Playa fails a Player paused after `play()` and before its first frame once its 10 s first-frame deadline
+  passes, so a first load paused that early reports a media error (3).
 
 ## License
 

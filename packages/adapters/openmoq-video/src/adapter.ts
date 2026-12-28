@@ -381,7 +381,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     }
 
     // An attempt paused after its catalog has reconnected; its next play() goes live.
-    if (this.#reconnecting?.loaded && this.#readyState >= MediaReadyState.HAVE_METADATA) {
+    // LOC only: Playa fails a paused CMAF Player at its deadline (openmoq/moq-playa first-frame deadline on pause).
+    if (
+      this.#reconnecting?.loaded &&
+      this.#readyState >= MediaReadyState.HAVE_METADATA &&
+      this.#player?.activeMediaType === 'canvas'
+    ) {
       this.#liveOnPlay = true;
       this.#reconnected(this.#reconnecting);
     }

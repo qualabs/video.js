@@ -1620,7 +1620,7 @@ describe('OpenMoqAdapter', () => {
         expect(media.paused).toBe(true);
       });
 
-      it('ends the outage on pause() after the catalog and before the first frame, and plays at live next', async () => {
+      it('ends the outage on LOC on pause() after the catalog and before the first frame, and plays at live next', async () => {
         const emit = stubPlaya();
         const seek = stubSeek(emit);
 
@@ -1628,6 +1628,8 @@ describe('OpenMoqAdapter', () => {
 
         const { media, play } = await playLive(emit);
 
+        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
+        vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video')]);
         vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
         await lose(emit);
         await vi.advanceTimersByTimeAsync(1_000);
@@ -1646,6 +1648,26 @@ describe('OpenMoqAdapter', () => {
 
         expect(play).toHaveBeenCalledOnce();
         expect(seek).not.toHaveBeenCalled();
+      });
+
+      it('keeps the outage on CMAF on pause() after the catalog, so its first-frame timeout leads to a later attempt', async () => {
+        const emit = stubPlaya();
+        const { media } = await playLive(emit);
+
+        vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+        media.pause();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await vi.advanceTimersByTimeAsync(2_500);
+        recover(emit, { frame: false });
+
+        expect(playerOptions).toHaveLength(3);
+        expect(media.engine).not.toBeNull();
+        expect(media.error).toBeNull();
+        expect(media.paused).toBe(true);
       });
 
       it('fires play and waiting on play() during an outage, and resolves once the new Player plays', async () => {
