@@ -49,6 +49,14 @@ const ON_DEMAND_TRACK: CatalogVideoTrack = {
 
 type CatalogVideoTrack = Player['videoGroups'][number]['tracks'][number];
 
+type Engine = Player['diagnosticSource'];
+
+type EngineStats = Engine['stats'];
+
+type EngineEvent = Parameters<Parameters<Engine['on']>[1]>[0];
+
+const STATS = { bytesReceived: 500_000, framesDecoded: 240, framesDropped: 3 };
+
 const adapters: OpenMoqAdapter[] = [];
 
 // jsdom has no `WebTransport`, `VideoDecoder` or `MediaSource`, so Playa reports itself unsupported.
@@ -234,6 +242,52 @@ function failPlaya(emit: ReturnType<typeof stubPlaya>, code: number = PlayerErro
   vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('error');
   emit('error', { severity: 'fatal', code, message: 'playa failure' });
   emit('statechange', { state: 'error' });
+}
+
+/**
+ * Lets a test emit the engine events Playa would, to the newest Player's engine. Call it before a source loads: the
+ * adapter subscribes as it creates the Player, and the facade subscribes to none of these events.
+ */
+function stubEngineEvents() {
+  const listeners: { engine: Engine; type: string; listener: (event: never) => void; off: boolean }[] = [];
+  const probe = new Player(null, SOURCE);
+  const engine: Engine = Object.getPrototypeOf(probe.diagnosticSource);
+  const on = engine.on;
+
+  probe.destroy().catch(noop);
+  playerOptions.length = 0;
+  vi.spyOn(engine, 'on').mockImplementation(function (this: Engine, type, listener) {
+    const entry = { engine: this, type, listener, off: false };
+    const unsubscribe = on.call(this, type, listener);
+
+    listeners.push(entry);
+
+    return () => {
+      entry.off = true;
+      unsubscribe();
+    };
+  });
+
+  return (event: EngineEvent): void => {
+    const newest = listeners.at(-1)?.engine;
+
+    for (const entry of listeners) {
+      if (entry.engine !== newest || entry.type !== event.type || entry.off) continue;
+
+      // SAFETY: The listener stored for `event.type` was registered by `on(event.type)`, so it takes this payload.
+      entry.listener(event as never);
+    }
+  };
+}
+
+/** Serves the given figures over the stats of the current Player's engine only, and counts the snapshots read. */
+function stubEngineStats(media: OpenMoqAdapter, stats: Partial<EngineStats>) {
+  const engine = media.engine?.diagnosticSource;
+  if (!engine) throw new Error('No Player to stub.');
+
+  const actual = engine.stats;
+
+  return vi.spyOn(engine, 'stats', 'get').mockReturnValue({ ...actual, ...stats });
 }
 
 function presentation(renderedAtUs: number): VideoPresentation {
@@ -1353,6 +1407,217 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.duration).toBe(Number.POSITIVE_INFINITY);
       expect(events).toEqual([]);
+    });
+  });
+
+  describe('bandwidthEstimate', () => {
+    it('stays undefined while Playa receives media', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+
+      expect(media.bandwidthEstimate).toBeUndefined();
+    });
+  });
+
+  describe('bytesLoaded', () => {
+    it('is undefined before a source loads', () => {
+      expect(setup().bytesLoaded).toBeUndefined();
+    });
+
+    it('reports the payload bytes Playa received', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+
+      expect(media.bytesLoaded).toBe(500_000);
+    });
+
+    it('reports nothing from a replaced source, then the bytes of the next one', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      stubEngineStats(media, STATS);
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media.bytesLoaded).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+      stubEngineStats(media, { bytesReceived: 9_000 });
+
+      expect(media.bytesLoaded).toBe(9_000);
+    });
+
+    it('reads one Playa snapshot for the figures read before the next microtask', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+
+      const read = stubEngineStats(media, STATS);
+      const figures = () => [media.bytesLoaded, media.decodedFrames, media.droppedFrames];
+
+      expect(figures()).toEqual([500_000, 240, 3]);
+      expect(read).toHaveBeenCalledOnce();
+
+      await Promise.resolve();
+      figures();
+
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe.each([
+    ['decodedFrames', 'framesDecoded', 240],
+    ['droppedFrames', 'framesDropped', 3],
+  ] as const)('%s', (getter, stat, value) => {
+    it('is undefined before a source loads', () => {
+      expect(setup()[getter]).toBeUndefined();
+    });
+
+    it("reports Playa's count while it draws to the canvas", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+
+      expect(media[getter]).toBe(value);
+    });
+
+    it('leaves the count to the <video> while Playa plays through it', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'video');
+      stubEngineStats(media, STATS);
+
+      expect(media[getter]).toBeUndefined();
+    });
+
+    it('reports nothing from a replaced source, then the count of the next one', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit, 'canvas');
+      stubEngineStats(media, STATS);
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media[getter]).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+      stubEngineStats(media, { [stat]: 12 });
+
+      expect(media[getter]).toBe(12);
+    });
+  });
+
+  describe('diagnostics', () => {
+    it('is undefined before a source loads and after detach', async () => {
+      stubPlaya();
+
+      const media = setup();
+
+      expect(media.diagnostics).toBeUndefined();
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      media.detach();
+
+      expect(media.diagnostics).toBeUndefined();
+    });
+
+    it('lists the rows of the Player from loadstart', async () => {
+      stubPlaya();
+
+      const media = setup();
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+
+      expect(media.diagnostics?.map(({ id }) => id)).toContain('relay');
+    });
+
+    it('keeps listing the rows after a Playa fatal error, with the session close', async () => {
+      const emit = stubPlaya();
+      const emitEngine = stubEngineEvents();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await startPlaying(media, emit);
+      failPlaya(emit);
+      emitEngine({ type: 'session_closed', error: 3, reason: 'connection lost' });
+
+      expect(media.engine).not.toBeNull();
+      expect(media.diagnostics?.find(({ id }) => id === 'session')?.value).toBe('closed (3: connection lost)');
+    });
+
+    it.each([
+      ['the next source', (media: OpenMoqAdapter) => (media.source = { ...SOURCE, namespace: 'other' })],
+      ['detach', (media: OpenMoqAdapter) => media.detach()],
+    ])('keeps the rows of a failed load, including its session close, until %s', async (_name, leave) => {
+      stubPlaya();
+
+      const loads = deferLoads();
+      const emitEngine = stubEngineEvents();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      emitEngine({ type: 'session_connecting', url: SOURCE.url });
+      emitEngine({ type: 'session_closed', error: 1, reason: 'refused' });
+      loads[0]!.reject(new Error('Session closed'));
+      await flush();
+
+      expect(media.engine).toBeNull();
+      expect(media.diagnostics?.find(({ id }) => id === 'session')?.value).toBe('closed (1: refused)');
+
+      leave(media);
+
+      expect(media.diagnostics).toBeUndefined();
+    });
+
+    it('lists nothing after a failed load once the next source fails as unsupported', async () => {
+      stubPlaya();
+
+      const loads = deferLoads();
+      const media = setup();
+
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      loads[0]!.reject(new Error('Session closed'));
+      await flush();
+
+      expect(media.diagnostics).toBeDefined();
+
+      vi.spyOn(Player, 'checkSupport').mockReturnValue({ ...Player.checkSupport(), supported: false });
+      media.source = { ...SOURCE, namespace: 'other' };
+      await nextEvent(media, 'error');
+
+      expect(media.diagnostics).toBeUndefined();
+    });
+
+    it('lists nothing from a replaced source, then the rows of the next one', async () => {
+      stubPlaya();
+
+      const media = setup();
+
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      media.source = { ...SOURCE, namespace: 'other' };
+
+      expect(media.diagnostics).toBeUndefined();
+
+      await nextEvent(media, 'loadstart');
+
+      expect(media.diagnostics?.find(({ id }) => id === 'namespace')?.value).toBe('other');
     });
   });
 
