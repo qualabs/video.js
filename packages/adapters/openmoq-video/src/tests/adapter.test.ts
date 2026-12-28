@@ -1025,6 +1025,14 @@ describe('OpenMoqAdapter', () => {
       await vi.advanceTimersByTimeAsync(0);
     }
 
+    /** Playa's pause from `playing`, after which it reports `paused`. */
+    function stubPause(emit: ReturnType<typeof stubPlaya>) {
+      return vi.spyOn(Player.prototype, 'pause').mockImplementation(() => {
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('paused');
+        emit('pause', {});
+      });
+    }
+
     /** An attempt's Player up to the catalog, and then its first frame. */
     function recover(emit: ReturnType<typeof stubPlaya>, { frame = true } = {}) {
       emit('statechange', { state: 'loading' });
@@ -1578,6 +1586,73 @@ describe('OpenMoqAdapter', () => {
       });
     });
 
+    describe('right after a reconnect', () => {
+      /** A paused CMAF stream whose outage ended at the new Player's catalog, without play(). */
+      async function recoverPaused(emit: ReturnType<typeof stubPlaya>) {
+        const media = setup();
+
+        vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
+        media.reconnect = true;
+        await playThenPause(media, emit);
+        await lose(emit);
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+
+        return media;
+      }
+
+      it.each([
+        { name: 'ALL_TRACKS_REFUSED', code: PlayerErrorCode.ALL_TRACKS_REFUSED, after: 1_000 },
+        { name: 'CMAF_INIT_TIMEOUT', code: PlayerErrorCode.CMAF_INIT_TIMEOUT, after: 10_000 },
+      ])('retries $name within 30 s, with the attempts used carried over', async ({ code, after }) => {
+        const emit = stubPlaya();
+        const media = await recoverPaused(emit);
+
+        await vi.advanceTimersByTimeAsync(after);
+        await lose(emit, code);
+
+        expect(media.error).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(playerOptions).toHaveLength(2);
+
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(playerOptions).toHaveLength(3);
+        expect(media.error).toBeNull();
+      });
+
+      it('reports a refusal 30 s after a reconnect at once', async () => {
+        const emit = stubPlaya();
+        const media = await recoverPaused(emit);
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        await lose(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
+          data: { playaErrorCode: PlayerErrorCode.ALL_TRACKS_REFUSED },
+        });
+        expect(playerOptions).toHaveLength(2);
+      });
+
+      it('reports a refusal at once after a new source, even within 30 s of a reconnect', async () => {
+        const emit = stubPlaya();
+        const media = await recoverPaused(emit);
+
+        media.load();
+        await nextEvent(media, 'loadstart');
+        recover(emit, { frame: false });
+        await lose(emit, PlayerErrorCode.ALL_TRACKS_REFUSED);
+
+        expect(media.error?.data).toMatchObject({ playaErrorCode: PlayerErrorCode.ALL_TRACKS_REFUSED });
+        expect(playerOptions).toHaveLength(3);
+      });
+    });
+
     describe('paused intent', () => {
       it('comes back paused, without play(), once the new Player has its catalog, and keeps the edge moving', async () => {
         const emit = stubPlaya();
@@ -1654,16 +1729,84 @@ describe('OpenMoqAdapter', () => {
         const emit = stubPlaya();
         const { media } = await playLive(emit);
 
-        vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
+        stubPause(emit);
         await lose(emit);
+
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
         await vi.advanceTimersByTimeAsync(1_000);
         recover(emit, { frame: false });
         media.pause();
         await vi.advanceTimersByTimeAsync(10_000);
         await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
         await vi.advanceTimersByTimeAsync(2_500);
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
         recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(15_000);
 
+        expect(events).toEqual(['loadstart', 'pause', 'loadstart']);
+        expect(playerOptions).toHaveLength(3);
+        expect(media.engine).not.toBeNull();
+        expect(media.error).toBeNull();
+        expect(media.paused).toBe(true);
+      });
+
+      it('ends the outage on LOC on pause() before the catalog, and plays at live next', async () => {
+        const emit = stubPlaya();
+        const seek = stubSeek(emit);
+
+        stubTimeline({ endMs: 42_500 });
+
+        const { media, play } = await playLive(emit);
+
+        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
+        vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video')]);
+        stubPause(emit);
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(play).toHaveBeenCalledOnce();
+
+        media.pause();
+        recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(15_000);
+
+        expect(playerOptions).toHaveLength(2);
+        expect(media.engine).not.toBeNull();
+        expect(media.error).toBeNull();
+        expect(media.paused).toBe(true);
+
+        play.mockClear();
+        await media.play();
+
+        expect(play).toHaveBeenCalledOnce();
+        expect(seek).not.toHaveBeenCalled();
+      });
+
+      it('keeps the outage on CMAF on pause() before the catalog, and the next attempt comes back paused', async () => {
+        const emit = stubPlaya();
+        const { media, play } = await playLive(emit);
+
+        stubPause(emit);
+        await lose(emit);
+
+        const events = recordEvents(media, ATTEMPT_EVENTS);
+
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(play).toHaveBeenCalledOnce();
+
+        media.pause();
+        recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await vi.advanceTimersByTimeAsync(2_000);
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
+        recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(15_000);
+
+        expect(events).toEqual(['loadstart', 'pause', 'loadstart']);
+        expect(play).toHaveBeenCalledOnce();
         expect(playerOptions).toHaveLength(3);
         expect(media.engine).not.toBeNull();
         expect(media.error).toBeNull();

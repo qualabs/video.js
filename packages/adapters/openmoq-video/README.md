@@ -68,11 +68,13 @@ fail at once.
 - The media fires `emptied` once, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
   keeps its value: a stream that was playing resumes at live on the new Player's first frame (audio-only LOC, which has
   no frames, once its catalog loads), and one that was paused comes back paused once its catalog loads. `play()` and
-  `pause()` during the outage take effect on that Player. On LOC, a `pause()` once it has its catalog ends the outage,
-  with the next `play()` at live. On CMAF, Playa fails a Player paused before its first frame, so the outage continues
-  and a later attempt comes back paused.
+  `pause()` during the outage take effect on that Player. On LOC, a `pause()` ends the outage once the Player has its
+  catalog, with the next `play()` at live. On CMAF, Playa fails a Player paused after `play()` and before its first
+  frame, so the outage continues and a later attempt, which is not played, comes back paused.
 - Up to 6 attempts follow waits of 1, 2, 4, 8, 8 and 8 s, each with ±20% jitter, and an attempt that has not played
-  within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet.
+  within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet,
+  and so is a refusal or a CMAF first-frame timeout within 30 s of a reconnect, since a stream that comes back paused,
+  or audio-only, ends its outage before any media arrives.
   An object tunes the budget: `{ attempts, delaysMs, attemptTimeoutMs }`. The attempts used count again from zero for
   an outage that starts 30 s or more after the last reconnect, or after a new `source` or `load()`.
 - Once the attempts run out, `error` reports a network error (2) if the last attempt could not connect, was refused or

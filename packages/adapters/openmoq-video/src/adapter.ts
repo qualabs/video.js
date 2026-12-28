@@ -380,16 +380,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       this.dispatchEvent(new Event('pause'));
     }
 
-    // An attempt paused after its catalog has reconnected; its next play() goes live.
-    // LOC only: Playa fails a paused CMAF Player at its deadline (openmoq/moq-playa first-frame deadline on pause).
-    if (
-      this.#reconnecting?.loaded &&
-      this.#readyState >= MediaReadyState.HAVE_METADATA &&
-      this.#player?.activeMediaType === 'canvas'
-    ) {
-      this.#liveOnPlay = true;
-      this.#reconnected(this.#reconnecting);
-    }
+    if (this.#player && this.#reconnecting?.loaded && this.#readyState >= MediaReadyState.HAVE_METADATA)
+      this.#reconnectPaused(this.#player);
   }
 
   get volume(): number {
@@ -485,6 +477,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#stopReconnecting();
     this.#reconnectAttempts = 0;
+    this.#reconnectedAt = Number.NEGATIVE_INFINITY;
     this.#reconnectIncidents = [];
     this.#abortPlay();
     this.#paused = true;
@@ -775,7 +768,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     // Audio-only LOC never reports a first frame.
     const audioOnlyLoc = onCanvas && player.levels.length === 0;
 
-    if (this.#reconnecting && (this.#paused || audioOnlyLoc)) this.#reconnected(this.#reconnecting);
+    if (!this.#reconnecting) return;
+
+    if (this.#paused) this.#reconnectPaused(player);
+    else if (audioOnlyLoc) this.#reconnected(this.#reconnecting);
   }
 
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
@@ -831,7 +827,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     error.data = { playaErrorCode: code, message };
 
-    if (this.#reconnect && !this.#error && reconnectTriggers.has(code) && this.streamType === MediaStreamTypes.LIVE) {
+    // Right after a reconnect, a refusal or a missing first frame means the publisher is not back yet.
+    const justReconnected = performance.now() - this.#reconnectedAt < RECONNECT_BUDGET_RESET_MS;
+    const canReconnect = reconnectTriggers.has(code) || (justReconnected && reconnectRefusals.has(code));
+
+    if (this.#reconnect && !this.#error && canReconnect && this.streamType === MediaStreamTypes.LIVE) {
       this.#startReconnecting(error);
       return;
     }
@@ -945,6 +945,15 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (isUndefined(code) || reconnectTriggers.has(code) || reconnectRefusals.has(code))
       this.#scheduleAttempt(reconnecting);
     else this.#giveUp();
+  }
+
+  // Ends the outage for a paused attempt that has its catalog, with the next play() at live. Not for a CMAF Player
+  // paused after play(): Playa fails it at its first-frame deadline.
+  #reconnectPaused(player: Player): void {
+    if (!this.#reconnecting || (player.activeMediaType === 'video' && player.state === 'paused')) return;
+
+    this.#liveOnPlay = true;
+    this.#reconnected(this.#reconnecting);
   }
 
   // A later `play()` waits for this Player's load, as after any load.
