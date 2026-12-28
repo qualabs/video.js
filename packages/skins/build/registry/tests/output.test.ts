@@ -31,7 +31,7 @@ describe('React registry output', () => {
     for (const items of Object.values(registries)) {
       const docs = [...itemClosure(items, 'video')].map((name) => items.get(name)?.docs ?? '').join('\n');
 
-      expect(docs.length).toBeLessThanOrEqual(3_800);
+      expect(docs.length).toBeLessThanOrEqual(3_900);
       expect(docs.split('\n').length).toBeLessThanOrEqual(60);
     }
   });
@@ -151,6 +151,12 @@ describe('React registry output', () => {
     expect(publicNames(registries.default)).toContain('video');
     expect(publicNames(registries.default)).not.toContain('video-neutral');
     expect([...registries.default.keys()].some((name) => name.endsWith('-neutral'))).toBe(false);
+  });
+
+  it('leaves out components that have no React binding yet', () => {
+    for (const items of [...Object.values(registries), ...Object.values(cssRegistryDirs).map(readRegistryItems)]) {
+      expect(items.has('video-track-menu')).toBe(false);
+    }
   });
 
   it('publishes component categories that match the UI taxonomy', () => {

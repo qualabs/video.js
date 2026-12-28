@@ -18,6 +18,7 @@ const customizationOnlyComponents = new Set([
   'quality-menu',
   'radio-item',
   'settings-menu',
+  'video-track-menu',
 ]);
 
 export function componentItem(

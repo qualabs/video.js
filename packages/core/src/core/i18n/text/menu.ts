@@ -68,3 +68,33 @@ export const subtitlesText = {
   key: `${prefix}subtitles`,
   text: 'Subtitles',
 } as const satisfies Text;
+
+export const loopText = {
+  key: `${prefix}loop`,
+  text: 'Loop',
+} as const satisfies Text;
+
+export const videoText = {
+  key: `${prefix}video`,
+  text: 'Video',
+} as const satisfies Text;
+
+export const trackNumberText = {
+  key: `${prefix}trackNumber`,
+  text: 'Track {number}',
+} as const satisfies Text;
+
+export const trackPositionText = {
+  key: `${prefix}trackPosition`,
+  text: '{label} ({position})',
+} as const satisfies Text;
+
+export const signLanguageText = {
+  key: `${prefix}signLanguage`,
+  text: 'Sign language',
+} as const satisfies Text;
+
+export const commentaryText = {
+  key: `${prefix}commentary`,
+  text: 'Commentary',
+} as const satisfies Text;

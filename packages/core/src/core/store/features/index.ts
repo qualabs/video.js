@@ -11,3 +11,4 @@ export * from './quality';
 export * from './source';
 export * from './stream-type';
 export * from './time';
+export * from './video-track';

@@ -1461,6 +1461,104 @@ describe('OpenMoqAdapter', () => {
     });
   });
 
+  describe('videoWidth', () => {
+    it("forwards only the video's resize on CMAF and reports its size, until it detaches", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+      const small = { ...level(1, 'video-360p'), width: 640, height: 360 };
+
+      vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p'), small]);
+      vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(0);
+      media.addEventListener('resize', onResize);
+      await startPlaying(media, emit);
+      emit('qualitychange', { level: small, auto: true });
+      emit('viewchange', { view: null });
+
+      expect(onResize).not.toHaveBeenCalled();
+
+      const video = media.target!;
+
+      vi.spyOn(video, 'videoWidth', 'get').mockReturnValue(1280);
+      vi.spyOn(video, 'videoHeight', 'get').mockReturnValue(720);
+      video.dispatchEvent(new Event('resize'));
+
+      expect(onResize).toHaveBeenCalledOnce();
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
+
+      media.detach();
+      video.dispatchEvent(new Event('resize'));
+
+      expect(onResize).toHaveBeenCalledOnce();
+      expect([media.videoWidth, media.videoHeight]).toEqual([0, 0]);
+    });
+
+    it("forwards the video's resize once after a new source", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+
+      await startPlaying(media, emit);
+      media.source = { ...SOURCE, url: OTHER_URL };
+      await nextEvent(media, 'loadstart');
+      media.addEventListener('resize', onResize);
+      media.target!.dispatchEvent(new Event('resize'));
+
+      expect(onResize).toHaveBeenCalledOnce();
+    });
+
+    it('fires resize on LOC when a level changes the canvas size, and reports the canvas size', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+      const small = { ...level(1, 'video-360p'), width: 640, height: 360 };
+
+      vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p'), small]);
+      vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(0);
+      media.addEventListener('resize', onResize);
+      await startPlaying(media, emit, 'canvas');
+
+      expect(onResize).toHaveBeenCalledOnce();
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
+
+      emit('qualitychange', { level: small, auto: true });
+
+      expect(onResize).toHaveBeenCalledTimes(2);
+      expect([media.videoWidth, media.videoHeight]).toEqual([640, 360]);
+
+      emit('qualitychange', { level: small, auto: true });
+
+      expect(onResize).toHaveBeenCalledTimes(2);
+    });
+
+    it('fires resize on LOC when a program or view switch changes the canvas size', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const onResize = vi.fn();
+      const levels = vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p')]);
+      const small = { ...level(0, 'booth-360p'), width: 640, height: 360 };
+
+      vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(0);
+      media.addEventListener('resize', onResize);
+      await startPlaying(media, emit, 'canvas');
+      levels.mockReturnValue([small]);
+      emit('viewchange', { view: null });
+
+      expect(onResize).toHaveBeenCalledTimes(2);
+      expect([media.videoWidth, media.videoHeight]).toEqual([640, 360]);
+
+      levels.mockReturnValue([level(0, 'video-720p')]);
+      emit('programchange', { program: null });
+
+      expect(onResize).toHaveBeenCalledTimes(3);
+      expect([media.videoWidth, media.videoHeight]).toEqual([1280, 720]);
+
+      emit('viewchange', { view: null });
+
+      expect(onResize).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe('currentTime', () => {
     it('jumps to live for a seek to the end of seekable, with the seeked of the jump', async () => {
       const emit = stubPlaya();

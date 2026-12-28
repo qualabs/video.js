@@ -6,9 +6,11 @@ import {
   hasTimeRange,
   isMediaBufferCapable,
   isMediaContentDataCapable,
+  isMediaPlayedCapable,
   isMediaPlaying,
   isMediaRemotePlaybackCapable,
   isMediaTextTrackCapable,
+  isMediaVideoTrackCapable,
 } from '../predicate';
 
 describe('getTimeRangeEnd', () => {
@@ -87,6 +89,17 @@ describe('isMediaBufferCapable', () => {
   });
 });
 
+describe('isMediaPlayedCapable', () => {
+  it('rejects media without played ranges', () => {
+    expect(isMediaPlayedCapable({})).toBe(false);
+    expect(isMediaPlayedCapable({ played: undefined })).toBe(false);
+  });
+
+  it('accepts played ranges that are empty for now', () => {
+    expect(isMediaPlayedCapable({ played: NO_TIME_RANGES_YET })).toBe(true);
+  });
+});
+
 describe('isMediaTextTrackCapable', () => {
   it('rejects media that opts out with undefined text tracks', () => {
     expect(isMediaTextTrackCapable({ textTracks: undefined })).toBe(false);
@@ -94,6 +107,16 @@ describe('isMediaTextTrackCapable', () => {
 
   it('accepts defined text tracks', () => {
     expect(isMediaTextTrackCapable({ textTracks: Object.assign(new EventTarget(), { length: 0 }) })).toBe(true);
+  });
+});
+
+describe('isMediaVideoTrackCapable', () => {
+  it('rejects media that opts out with undefined video tracks', () => {
+    expect(isMediaVideoTrackCapable({ videoTracks: undefined })).toBe(false);
+  });
+
+  it('accepts defined video tracks', () => {
+    expect(isMediaVideoTrackCapable({ videoTracks: Object.assign(new EventTarget(), { length: 0 }) })).toBe(true);
   });
 });
 
