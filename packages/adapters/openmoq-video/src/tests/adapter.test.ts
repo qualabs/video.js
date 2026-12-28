@@ -1056,7 +1056,6 @@ describe('OpenMoqAdapter', () => {
       ['MEDIA_GAP_UNRECOVERABLE', PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE],
       ['VIDEO_DECODE_ERROR', PlayerErrorCode.VIDEO_DECODE_ERROR],
       ['AUDIO_DECODE_ERROR', PlayerErrorCode.AUDIO_DECODE_ERROR],
-      ['CMAF_INIT_INVALID', PlayerErrorCode.CMAF_INIT_INVALID],
       ['SEEK_FAILED', PlayerErrorCode.SEEK_FAILED],
     ])(
       'replaces the Player after a fatal %s on a playing live stream, and resumes on its first frame',
@@ -1100,6 +1099,7 @@ describe('OpenMoqAdapter', () => {
       ['CODEC_UNSUPPORTED', PlayerErrorCode.CODEC_UNSUPPORTED],
       ['SUBSCRIPTION_REFUSED', PlayerErrorCode.SUBSCRIPTION_REFUSED],
       ['CATALOG_PARSE_ERROR', PlayerErrorCode.CATALOG_PARSE_ERROR],
+      ['CMAF_INIT_INVALID', PlayerErrorCode.CMAF_INIT_INVALID],
       ['DATA_STREAM_RESET', PlayerErrorCode.DATA_STREAM_RESET],
     ])('fails at once on a fatal %s, which a new session cannot fix', async (_name, code) => {
       const emit = stubPlaya();
@@ -1110,6 +1110,28 @@ describe('OpenMoqAdapter', () => {
 
       expect(events).toEqual(['error']);
       expect(media.error?.data).toEqual({ playaErrorCode: code, message: 'Session closed' });
+    });
+
+    it('resumes audio-only LOC once the new Player has its catalog, as it never reports a first frame', async () => {
+      const emit = stubPlaya();
+      const { media, play } = await playLive(emit);
+
+      vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
+      vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([]);
+      await lose(emit);
+
+      const playing = media.play();
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      recover(emit, { frame: false });
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      await expect(playing).resolves.toBeUndefined();
+      expect(play).toHaveBeenCalledOnce();
+      expect(playerOptions).toHaveLength(2);
+      expect(media.engine).not.toBeNull();
+      expect(media.error).toBeNull();
+      expect(media.paused).toBe(false);
     });
 
     it('fails at once on a fatal error before the first load reaches its metadata', async () => {
@@ -1598,6 +1620,34 @@ describe('OpenMoqAdapter', () => {
         expect(media.paused).toBe(true);
       });
 
+      it('ends the outage on pause() after the catalog and before the first frame, and plays at live next', async () => {
+        const emit = stubPlaya();
+        const seek = stubSeek(emit);
+
+        stubTimeline({ endMs: 42_500 });
+
+        const { media, play } = await playLive(emit);
+
+        vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
+        await lose(emit);
+        await vi.advanceTimersByTimeAsync(1_000);
+        recover(emit, { frame: false });
+        media.pause();
+        await vi.advanceTimersByTimeAsync(15_000);
+
+        expect(playerOptions).toHaveLength(2);
+        expect(media.engine).not.toBeNull();
+        expect(media.error).toBeNull();
+        expect(media.paused).toBe(true);
+
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('paused');
+        play.mockClear();
+        await media.play();
+
+        expect(play).toHaveBeenCalledOnce();
+        expect(seek).not.toHaveBeenCalled();
+      });
+
       it('fires play and waiting on play() during an outage, and resolves once the new Player plays', async () => {
         const emit = stubPlaya();
         const media = setup();
@@ -1665,45 +1715,6 @@ describe('OpenMoqAdapter', () => {
         media.pause();
 
         await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
-      });
-    });
-
-    describe('blocked resume', () => {
-      it('turns paused true with a pause when the <video> stays paused after the first frame on CMAF', async () => {
-        const emit = stubPlaya();
-        const { media } = await playLive(emit);
-        const pause = vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
-
-        await lose(emit);
-        await vi.advanceTimersByTimeAsync(1_000);
-        recover(emit);
-
-        const events = recordEvents(media, ['timeupdate', 'pause']);
-
-        emit('timeupdate', { currentTime: 12_600 });
-
-        expect(pause).toHaveBeenCalledOnce();
-        expect(media.paused).toBe(true);
-        expect(events).toEqual(['timeupdate', 'pause', 'timeupdate']);
-      });
-
-      it.each([
-        { name: 'the <video> plays', mediaType: 'video' as const, playing: true },
-        { name: 'the stream is LOC', mediaType: 'canvas' as const, playing: false },
-      ])('keeps playing when $name', async ({ mediaType, playing }) => {
-        const emit = stubPlaya();
-        const { media } = await playLive(emit);
-        const pause = vi.spyOn(Player.prototype, 'pause');
-
-        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
-        await lose(emit);
-        await vi.advanceTimersByTimeAsync(1_000);
-        Object.defineProperty(media.target, 'paused', { configurable: true, value: !playing });
-        recover(emit);
-        emit('timeupdate', { currentTime: 12_600 });
-
-        expect(pause).not.toHaveBeenCalled();
-        expect(media.paused).toBe(false);
       });
     });
 

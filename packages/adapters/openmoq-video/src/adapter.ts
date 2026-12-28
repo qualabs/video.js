@@ -71,7 +71,6 @@ const reconnectTriggers = new Set<number>([
   PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE,
   PlayerErrorCode.VIDEO_DECODE_ERROR,
   PlayerErrorCode.AUDIO_DECODE_ERROR,
-  PlayerErrorCode.CMAF_INIT_INVALID,
   PlayerErrorCode.SEEK_FAILED,
 ]);
 
@@ -185,7 +184,6 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #reconnectAttempts = 0;
   #reconnectedAt = Number.NEGATIVE_INFINITY;
   #reconnectIncidents: number[] = [];
-  #checkResumeBlocked = false;
 
   /** The Playa `Player` for the current source (null until one is created, and once its load fails). */
   get engine(): Player | null {
@@ -380,6 +378,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       this.#paused = true;
       this.dispatchEvent(new Event('timeupdate'));
       this.dispatchEvent(new Event('pause'));
+    }
+
+    // An attempt paused after its catalog has reconnected; its next play() goes live.
+    if (this.#reconnecting?.loaded && this.#readyState >= MediaReadyState.HAVE_METADATA) {
+      this.#liveOnPlay = true;
+      this.#reconnected(this.#reconnecting);
     }
   }
 
@@ -647,7 +651,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       this.dispatchEvent(new Event('waiting'));
     }
 
-    if (reconnecting.loaded) this.#playAttempt();
+    if (reconnecting.loaded) this.#player?.play();
 
     await abortable(reconnecting.reconnected, signal);
   }
@@ -673,7 +677,6 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#hasSeeked = false;
     this.#resumingInPlace = false;
     this.#liveOnPlay = false;
-    this.#checkResumeBlocked = false;
     this.#stopLiveProgress();
 
     if (player) this.#teardown = player.destroy().catch(noop);
@@ -764,7 +767,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('streamtypechange'));
     this.#dispatchTargetLiveWindowChange(targetLiveWindow);
 
-    if (this.#reconnecting && this.#paused) this.#reconnected(this.#reconnecting);
+    // Audio-only LOC never reports a first frame.
+    const audioOnlyLoc = onCanvas && player.levels.length === 0;
+
+    if (this.#reconnecting && (this.#paused || audioOnlyLoc)) this.#reconnected(this.#reconnecting);
   }
 
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
@@ -915,15 +921,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     reconnecting.loaded = true;
 
-    if (!this.#paused) this.#playAttempt();
-  }
-
-  #playAttempt(): void {
-    const player = this.#player;
-    if (!player) return;
-
-    this.#checkResumeBlocked = player.activeMediaType === 'video';
-    player.play();
+    if (!this.#paused) this.#player?.play();
   }
 
   // Counted once per Player: its `load()` can reject after its fatal error, and its listeners are gone by then.
@@ -1146,17 +1144,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     if (stall && hasResumed(player, stall)) this.#endStall();
 
-    if (this.#checkResumeBlocked && this.#readyState === MediaReadyState.HAVE_ENOUGH_DATA) this.#checkResume();
-
     this.dispatchEvent(new Event('timeupdate'));
-  }
-
-  // Playa does not report a `<video>.play()` the autoplay policy refuses, and the MSE path presents frames anyway, so a
-  // resumed reconnect is checked against the `<video>` once it has a frame.
-  #checkResume(): void {
-    this.#checkResumeBlocked = false;
-
-    if (this.#video?.paused && !this.#paused) this.pause();
   }
 
   #endStall(): void {

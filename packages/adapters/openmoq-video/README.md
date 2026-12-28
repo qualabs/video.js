@@ -62,11 +62,14 @@ report source not supported (4).
 Set `reconnect` (the `reconnect` attribute on `<openmoq-video>`) to build new Players after a fatal error instead of
 failing. It applies only to a live stream that has loaded its metadata, and only to errors a new session can fix: a
 lost connection, a starved stream, a wedged media element or an unrecoverable gap, a decoder failure, and a failed seek.
-A first load that fails, an on-demand stream, and a codec or catalog the browser cannot play still fail at once.
+A first load that fails, an on-demand stream, a codec or catalog the browser cannot play, and invalid init data still
+fail at once.
 
 - The media fires `emptied` once, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
-  keeps its value: a stream that was playing resumes at live on the new Player's first frame, and one that was paused
-  comes back paused once its catalog loads. `play()` and `pause()` during the outage take effect on that Player.
+  keeps its value: a stream that was playing resumes at live on the new Player's first frame (audio-only LOC, which has
+  no frames, once its catalog loads), and one that was paused comes back paused once its catalog loads. `play()` and
+  `pause()` during the outage take effect on that Player, and a `pause()` once it has its catalog ends the outage, with
+  the next `play()` at live.
 - Up to 6 attempts follow waits of 1, 2, 4, 8, 8 and 8 s, each with ±20% jitter, and an attempt that has not played
   within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet.
   An object tunes the budget: `{ attempts, delaysMs, attemptTimeoutMs }`. The attempts used count again from zero for
@@ -86,10 +89,6 @@ window of a stream that publishes an MSF media timeline (verified on CMAF and LO
 Its exports are internal and may change without a major release.
 
 ## Known limitations
-
-- Playa does not report a `<video>.play()` the browser's autoplay policy refuses. After a reconnect on CMAF, the adapter
-  checks the `<video>` on the first time update after its first frame and pauses if it is still paused. On LOC, a
-  suspended `AudioContext` is not exposed, so a reconnected stream can play its picture without sound.
 
 - Playa jumps to live only while playing, so before any seek a seek to live while paused settles where it is, with one
   `seeking` and one `seeked` and no error, and takes effect on play, which resumes at live. After a seek, including the
