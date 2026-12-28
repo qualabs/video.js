@@ -1,4 +1,13 @@
-import type { AudioTrack, Level, MediaSelectionOptions, Player, PlayerEventMap, Program, View } from '@openmoq/playa';
+import type {
+  AudioTrack,
+  Level,
+  MediaSelectionOptions,
+  Player,
+  PlayerEventMap,
+  PlayerState,
+  Program,
+  View,
+} from '@openmoq/playa';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 
@@ -43,6 +52,7 @@ function createAudioTrack(index: number, trackName: string, attributes: Partial<
 }
 
 const BUSY = 'Cannot select media: media selection is busy';
+const NO_EVIDENCE = 'MSE presentation evidence is unavailable';
 const CANCELLED = 'Media selection cancelled';
 
 /** A selection Playa is preparing, until the test commits, lands or refuses it. */
@@ -62,6 +72,15 @@ const AUDIO_TRACKS: AudioTrack[] = [
   createAudioTrack(2, 'audio-commentary'),
 ];
 
+function createReference() {
+  return {
+    token: {},
+    track: { name: 'audio-en', namespaceFields: ['live'] },
+    domain: 'media-time',
+    observedSourceTimeUs: 0n,
+  };
+}
+
 class FakePlayer {
   levels: Level[] = [];
   currentLevel = -1;
@@ -70,12 +89,7 @@ class FakePlayer {
   programs: Program[] = [];
   currentProgram: string | null = null;
   currentView: string | null = null;
-  mediaTimelineReference = {
-    token: {},
-    track: { name: 'audio-en', namespaceFields: ['live'] },
-    domain: 'media-time',
-    observedSourceTimeUs: 0n,
-  };
+  state: PlayerState = 'playing';
   autoQuality = true;
   // Playa keeps a pin across a selection change, on the new view's start rung.
   setQuality = vi.fn(async (level: number | 'auto') => {
@@ -84,11 +98,21 @@ class FakePlayer {
   // Playa emits `audiochange` before the switch resolves.
   selectAudioTrack = vi.fn(async (id: string) => this.adoptAudio(id));
   // Playa adopts the program's first view, emitting programchange then viewchange, before it resolves.
-  selectProgram = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.adoptView(this.#firstView(id)));
-  selectView = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.adoptView(id));
+  selectProgram = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.#selectNow(this.#firstView(id)));
+  selectView = vi.fn(async (id: string, _options?: MediaSelectionOptions) => this.#selectNow(id));
   pendingSelections: PendingSelection[] = [];
   #busy = false;
+  #placed = true;
+  #reference: ReturnType<typeof createReference> | null = createReference();
   #listeners = new Map<string, Set<(data: any) => void>>();
+
+  get mediaTimelineReference() {
+    return this.#reference;
+  }
+
+  set mediaTimelineReference(reference) {
+    this.#reference = reference;
+  }
 
   on<K extends keyof PlayerEventMap>(event: K, handler: (data: PlayerEventMap[K]) => void): () => void {
     const handlers = this.#listeners.get(event) ?? new Set();
@@ -129,6 +153,37 @@ class FakePlayer {
     this.emit('viewchange', { view });
   }
 
+  play(): void {
+    this.state = 'playing';
+    this.emit('play', {});
+  }
+
+  pause(): void {
+    this.state = 'paused';
+    this.emit('pause', {});
+  }
+
+  /** Restores the reference and the placement, as the first segment Playa emits after a commit does */
+  presentSegment(): void {
+    this.#placed = true;
+    this.#reference = createReference();
+  }
+
+  #selectNow(id: string): void {
+    if (!this.#placed) throw new Error(NO_EVIDENCE);
+
+    this.#commit(id);
+  }
+
+  /** Playa drops both until a new segment, which arrives at once while playing unless a test presents it */
+  #commit(id: string): void {
+    this.adoptView(id);
+    this.#placed = false;
+    this.#reference = null;
+
+    if (this.state === 'playing') this.presentSegment();
+  }
+
   /**
    * Playa holds each selection until it commits and refuses another as busy meanwhile. An abort before the commit
    * cancels it; after a retype the undo keeps Playa busy until `finishUndo()`, with no event.
@@ -150,6 +205,8 @@ class FakePlayer {
     const signal = options?.signal;
 
     if (this.#busy) return Promise.reject(new Error(BUSY));
+
+    if (!this.#placed) return Promise.reject(new Error(NO_EVIDENCE));
 
     if (signal?.aborted) return Promise.reject(new Error(CANCELLED));
 
@@ -175,7 +232,7 @@ class FakePlayer {
           if (committed) return;
 
           committed = true;
-          this.adoptView(view);
+          this.#commit(view);
         },
         land: () => {
           pending.commit();
@@ -1180,7 +1237,7 @@ describe('OpenMoqMediaTracksMixin', () => {
 
       const media = new OpenMoqMediaTracks();
       const player = load(media);
-      const reference = player.mediaTimelineReference;
+      const reference = createReference();
       const armed = new Set<string>();
       const observed = new Set<string>();
 
@@ -1408,7 +1465,7 @@ describe('OpenMoqMediaTracksMixin', () => {
 
         const media = new OpenMoqMediaTracks();
         const player = load(media);
-        const reference = player.mediaTimelineReference;
+        const reference = createReference();
         let observed = false;
 
         // Playa's first read arms the observation and returns null; the reference follows on a later read.
@@ -1436,7 +1493,7 @@ describe('OpenMoqMediaTracksMixin', () => {
         useFakeTimers();
 
         const { media, player } = setupBeforeFirstFrame();
-        const reference = player.mediaTimelineReference;
+        const reference = createReference();
 
         Object.assign(player, { mediaTimelineReference: null });
         media.dispatchEvent(new Event('loadeddata'));
@@ -1453,6 +1510,109 @@ describe('OpenMoqMediaTracksMixin', () => {
           'rg2',
           expect.objectContaining({ timeline: expect.objectContaining({ referenceToken: reference.token }) })
         );
+      });
+    });
+
+    describe('while paused', () => {
+      function setupPaused() {
+        useFakeTimers();
+
+        const { media, player } = setup();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        onTestFinished(() => warn.mockRestore());
+        player.pause();
+
+        return { media, player, warn };
+      }
+
+      async function pick(media: InstanceType<typeof OpenMoqMediaTracks>, id: string): Promise<void> {
+        media.videoTracks.getTrackById(id)!.selected = true;
+        await vi.advanceTimersByTimeAsync(0);
+      }
+
+      function selectedTrack(media: InstanceType<typeof OpenMoqMediaTracks>): string | undefined {
+        return media.videoTracks[media.videoTracks.selectedIndex]?.id;
+      }
+
+      it('holds a pick after a landed one until play, then lands it with the next segment', async () => {
+        const { media, player, warn } = setupPaused();
+
+        await pick(media, 'main');
+
+        expect(player.currentView).toBe('main');
+
+        await pick(media, 'tactical');
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(selectedTrack(media)).toBe('tactical');
+
+        player.play();
+        await vi.advanceTimersByTimeAsync(2_000);
+        player.presentSegment();
+        await vi.advanceTimersByTimeAsync(1_600);
+
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+        expect(player.currentView).toBe('tactical');
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('holds the view step of a pick into another program until play, and lands it after a 6 s group', async () => {
+        const { media, player, warn } = setupPaused();
+
+        await pick(media, 'tactical');
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(player.selectProgram.mock.calls.map(([id]) => id)).toEqual(['rg2']);
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(selectedTrack(media)).toBe('tactical');
+
+        player.play();
+        await vi.advanceTimersByTimeAsync(6_000);
+        player.presentSegment();
+        await vi.advanceTimersByTimeAsync(1_600);
+
+        expect(player.selectView.mock.calls.map(([id]) => id)).toEqual(['tactical']);
+        expect(player.currentView).toBe('tactical');
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('lands a pick held while paused when play comes during its retries', async () => {
+        const { media, player, warn } = setupPaused();
+
+        await pick(media, 'main');
+        await pick(media, 'tactical');
+        await vi.advanceTimersByTimeAsync(1_000);
+        player.play();
+        await vi.advanceTimersByTimeAsync(6_000);
+        player.presentSegment();
+        await vi.advanceTimersByTimeAsync(1_600);
+
+        expect(player.currentView).toBe('tactical');
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('ends the hold when the viewer picks again, without waiting for play', async () => {
+        const { media, player, warn } = setupPaused();
+
+        await pick(media, 'main');
+        await pick(media, 'tactical');
+        await vi.advanceTimersByTimeAsync(10_000);
+        await pick(media, 'main');
+        media.videoRenditions.selectedIndex = 0;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(player.setQuality.mock.calls).toEqual([[0]]);
+        expect(selectedTrack(media)).toBe('main');
+
+        player.play();
+        player.presentSegment();
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(player.selectView).not.toHaveBeenCalled();
+        expect(player.currentView).toBe('main');
+        expect(warn).not.toHaveBeenCalled();
       });
     });
 

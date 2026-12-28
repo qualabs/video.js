@@ -33,8 +33,18 @@ interface VideoTrackSwitch {
   previousPin: string | undefined;
 }
 
-const RETRY_DELAYS_MS = [100, 200, 400, 800, 1_600];
-const RETRY_BUDGET_MS = 5_000;
+interface RetrySchedule {
+  delaysMs: readonly number[];
+  budgetMs: number;
+}
+
+const RETRY: RetrySchedule = { delaysMs: [100, 200, 400, 800, 1_600], budgetMs: 5_000 };
+// After play Playa places the switched outputs again from the next segment it emits, which can take a full group. Playa
+// itself allows a group up to 10 s (`MEDIA_SELECTION_NEXT_GROUP_TIMEOUT_MS` in `@openmoq/player` at 6971b04).
+const RETRY_AFTER_PLAY: RetrySchedule = {
+  delaysMs: [...RETRY.delaysMs, 1_600, 1_600, 1_600, 1_600],
+  budgetMs: 10_000,
+};
 
 /**
  * Mirrors each Playa view (a render group × video alternate group, across all programs) into one video track whose
@@ -520,24 +530,50 @@ async function selectView(engine: Player, id: string, signal: AbortSignal) {
   if (!program) throw new RangeError(`Unknown view ${id}`);
 
   if (program.id !== engine.currentProgram) {
-    await selectWithRetry(engine, signal, () =>
+    await selectHeldWhilePaused(engine, signal, () =>
       engine.selectProgram(program.id, { ...sameClockMap(engine, true, signal), signal })
     );
   }
 
   if (engine.currentView !== id) {
-    await selectWithRetry(engine, signal, () =>
+    await selectHeldWhilePaused(engine, signal, () =>
       engine.selectView(id, { ...sameClockMap(engine, false, signal), signal })
     );
   }
 }
 
+// Each commit drops the placement of the switched outputs until a new segment, which Playa discards while paused. So a
+// step refused while paused is held until play, as before the first frame, then retried until the next group arrives;
+// also when play came during the retries.
+async function selectHeldWhilePaused(engine: Player, signal: AbortSignal, select: () => Promise<void>) {
+  let schedule = RETRY;
+
+  while (true) {
+    const startedPaused = isPaused(engine);
+
+    try {
+      return await selectWithRetry(engine, signal, select, schedule);
+    } catch (cause) {
+      if (signal.aborted || !isTransientRefusal(cause) || !(startedPaused || isPaused(engine))) throw cause;
+    }
+
+    if (isPaused(engine)) await untilPlay(engine, signal);
+
+    schedule = RETRY_AFTER_PLAY;
+  }
+}
+
 // Retries what Playa refuses only while something else settles: an operation in flight, including the undo of a
 // cancelled retype, which ends without an event, or a timeline reference that moved during preparation.
-async function selectWithRetry(engine: Player, signal: AbortSignal, select: () => Promise<void>) {
-  const deadline = performance.now() + RETRY_BUDGET_MS;
+async function selectWithRetry(
+  engine: Player,
+  signal: AbortSignal,
+  select: () => Promise<void>,
+  { delaysMs, budgetMs }: RetrySchedule
+) {
+  const deadline = performance.now() + budgetMs;
 
-  for (const delay of RETRY_DELAYS_MS) {
+  for (const delay of delaysMs) {
     try {
       return await select();
     } catch (cause) {
@@ -573,6 +609,26 @@ async function wakeAfter(engine: Player, delay: number, signal: AbortSignal) {
   } finally {
     for (const unsubscribe of unsubscribes) unsubscribe();
   }
+}
+
+function isPaused(engine: Player): boolean {
+  return engine.state === 'paused';
+}
+
+function untilPlay(engine: Player, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      unsubscribe();
+      reject(signal.reason);
+    };
+    const unsubscribe = engine.on('play', () => {
+      signal.removeEventListener('abort', onAbort);
+      unsubscribe();
+      resolve();
+    });
+
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 // Playa refuses a switch to another alternate set without a map from the target's media time to the playing reference
