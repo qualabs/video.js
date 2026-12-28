@@ -183,6 +183,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #reconnecting: Reconnecting | null = null;
   #reconnectAttempts = 0;
   #reconnectedAt = Number.NEGATIVE_INFINITY;
+  #reconnectedFrom: MediaError | null = null;
   #reconnectIncidents: number[] = [];
 
   /** The Playa `Player` for the current source (null until one is created, and once its load fails). */
@@ -478,6 +479,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#stopReconnecting();
     this.#reconnectAttempts = 0;
     this.#reconnectedAt = Number.NEGATIVE_INFINITY;
+    this.#reconnectedFrom = null;
     this.#reconnectIncidents = [];
     this.#abortPlay();
     this.#paused = true;
@@ -827,12 +829,16 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     error.data = { playaErrorCode: code, message };
 
-    // Right after a reconnect, a refusal or a missing first frame means the publisher is not back yet.
+    // Right after a reconnect, a refusal or a missing first frame means the publisher is not back yet, so the outage
+    // that reconnect ended goes on.
     const justReconnected = performance.now() - this.#reconnectedAt < RECONNECT_BUDGET_RESET_MS;
-    const canReconnect = reconnectTriggers.has(code) || (justReconnected && reconnectRefusals.has(code));
+    const outageGoesOn = justReconnected && reconnectRefusals.has(code);
+    const canReconnect = reconnectTriggers.has(code) || outageGoesOn;
 
     if (this.#reconnect && !this.#error && canReconnect && this.streamType === MediaStreamTypes.LIVE) {
-      this.#startReconnecting(error);
+      if (outageGoesOn) this.#startReconnecting(this.#reconnectedFrom ?? error, { playaErrorCode: code, message });
+      else this.#startReconnecting(error);
+
       return;
     }
 
@@ -840,21 +846,24 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#fail(error);
   }
 
-  // A stream that keeps failing is reported at once. The dead Player is unsubscribed at once, since it can still report
-  // frames, stalls and a second fatal error, and released once Playa has finished dispatching this one.
-  #startReconnecting(error: MediaError): void {
+  // A stream that keeps failing is reported at once. An outage that goes on, with its last failure, counts only once.
+  // The dead Player is unsubscribed at once, since it can still report frames, stalls and a second fatal error, and
+  // released once Playa has finished dispatching this one.
+  #startReconnecting(error: MediaError, lastFailure?: ReconnectFailure): void {
     const now = performance.now();
 
-    this.#reconnectIncidents = [
-      ...this.#reconnectIncidents.filter((at) => now - at < RECONNECT_INCIDENT_WINDOW_MS),
-      now,
-    ];
+    if (!lastFailure) {
+      this.#reconnectIncidents = [
+        ...this.#reconnectIncidents.filter((at) => now - at < RECONNECT_INCIDENT_WINDOW_MS),
+        now,
+      ];
 
-    if (this.#reconnectIncidents.length > MAX_RECONNECT_INCIDENTS) {
-      error.data = { ...error.data, reconnectAttempts: 0, capped: true };
-      this.#seeking = false;
-      this.#fail(error);
-      return;
+      if (this.#reconnectIncidents.length > MAX_RECONNECT_INCIDENTS) {
+        error.data = { ...error.data, reconnectAttempts: 0, capped: true };
+        this.#seeking = false;
+        this.#fail(error);
+        return;
+      }
     }
 
     if (now - this.#reconnectedAt >= RECONNECT_BUDGET_RESET_MS) this.#reconnectAttempts = 0;
@@ -866,7 +875,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       timer: undefined,
       load: Promise.resolve(),
       loaded: false,
-      lastFailure: undefined,
+      lastFailure,
       reconnected: createPublicPromise(),
     };
 
@@ -961,6 +970,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     clearTimeout(reconnecting.timer);
     this.#reconnecting = null;
     this.#reconnectedAt = performance.now();
+    this.#reconnectedFrom = reconnecting.error;
     this.#loading = reconnecting.load.catch(noop);
     reconnecting.reconnected.resolve();
 

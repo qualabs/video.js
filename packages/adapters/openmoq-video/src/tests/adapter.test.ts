@@ -1447,28 +1447,34 @@ describe('OpenMoqAdapter', () => {
         await expect(playing).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
       });
 
-      it('reports the error at once, capped, on the sixth outage within 10 minutes', async () => {
-        const emit = stubPlaya();
-        const { media } = await playLive(emit);
+      it.each([
+        { gap: '30 s', gapMs: 30_000 },
+        { gap: '10 s', gapMs: 10_000 },
+      ])(
+        'reports the error at once, capped, on the sixth outage within 10 minutes, each $gap after a reconnect',
+        async ({ gapMs }) => {
+          const emit = stubPlaya();
+          const { media } = await playLive(emit);
 
-        for (let outage = 0; outage < 5; outage++) {
+          for (let outage = 0; outage < 5; outage++) {
+            await lose(emit);
+            await vi.advanceTimersByTimeAsync(10_000);
+            recover(emit);
+            await vi.advanceTimersByTimeAsync(gapMs);
+          }
+
+          expect(media.error).toBeNull();
+
           await lose(emit);
-          await vi.advanceTimersByTimeAsync(10_000);
-          recover(emit);
-          await vi.advanceTimersByTimeAsync(30_000);
+
+          expect(media.error).toMatchObject({
+            code: MediaError.MEDIA_ERR_NETWORK,
+            data: { playaErrorCode: PlayerErrorCode.CONNECTION_LOST, reconnectAttempts: 0, capped: true },
+          });
+          expect(media.error?.data).not.toHaveProperty('lastFailure');
+          expect(playerOptions).toHaveLength(6);
         }
-
-        expect(media.error).toBeNull();
-
-        await lose(emit);
-
-        expect(media.error).toMatchObject({
-          code: MediaError.MEDIA_ERR_NETWORK,
-          data: { playaErrorCode: PlayerErrorCode.CONNECTION_LOST, reconnectAttempts: 0, capped: true },
-        });
-        expect(media.error?.data).not.toHaveProperty('lastFailure');
-        expect(playerOptions).toHaveLength(6);
-      });
+      );
 
       it('lets an outage more than 10 minutes after the first through', async () => {
         const emit = stubPlaya();
@@ -1588,14 +1594,17 @@ describe('OpenMoqAdapter', () => {
 
     describe('right after a reconnect', () => {
       /** A paused CMAF stream whose outage ended at the new Player's catalog, without play(). */
-      async function recoverPaused(emit: ReturnType<typeof stubPlaya>) {
+      async function recoverPaused(
+        emit: ReturnType<typeof stubPlaya>,
+        { reconnect = true as OpenMoqAdapter['reconnect'], code = PlayerErrorCode.CONNECTION_LOST as number } = {}
+      ) {
         const media = setup();
 
         vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
-        media.reconnect = true;
+        media.reconnect = reconnect;
         await playThenPause(media, emit);
-        await lose(emit);
+        await lose(emit, code);
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
         await vi.advanceTimersByTimeAsync(1_000);
         recover(emit, { frame: false });
@@ -1606,23 +1615,87 @@ describe('OpenMoqAdapter', () => {
       it.each([
         { name: 'ALL_TRACKS_REFUSED', code: PlayerErrorCode.ALL_TRACKS_REFUSED, after: 1_000 },
         { name: 'CMAF_INIT_TIMEOUT', code: PlayerErrorCode.CMAF_INIT_TIMEOUT, after: 10_000 },
-      ])('retries $name within 30 s, with the attempts used carried over', async ({ code, after }) => {
+      ])(
+        'counts a publisher that never comes back, each attempt ending in $name, as one outage of 6 attempts',
+        async ({ code, after }) => {
+          const emit = stubPlaya();
+          const media = await recoverPaused(emit);
+
+          for (const wait of [2_000, 4_000, 8_000, 8_000, 8_000]) {
+            await vi.advanceTimersByTimeAsync(after);
+            await lose(emit, code);
+            await vi.advanceTimersByTimeAsync(wait);
+            recover(emit, { frame: false });
+          }
+
+          expect(media.error).toBeNull();
+
+          await vi.advanceTimersByTimeAsync(after);
+          await lose(emit, code);
+
+          expect(media.error).toMatchObject({
+            code: MediaError.MEDIA_ERR_NETWORK,
+            data: {
+              playaErrorCode: PlayerErrorCode.CONNECTION_LOST,
+              message: 'Session closed',
+              reconnectAttempts: 6,
+              lastFailure: { playaErrorCode: code, message: 'Session closed' },
+            },
+          });
+          expect(media.error?.data).not.toHaveProperty('capped');
+          expect(playerOptions).toHaveLength(7);
+        }
+      );
+
+      it('reports a network error when a smaller budget runs out right after a reconnect from a decode error', async () => {
+        const emit = stubPlaya();
+        const media = await recoverPaused(emit, {
+          reconnect: { attempts: 2 },
+          code: PlayerErrorCode.VIDEO_DECODE_ERROR,
+        });
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+        await vi.advanceTimersByTimeAsync(2_000);
+        recover(emit, { frame: false });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+
+        expect(media.error).toMatchObject({
+          code: MediaError.MEDIA_ERR_NETWORK,
+          data: {
+            playaErrorCode: PlayerErrorCode.VIDEO_DECODE_ERROR,
+            reconnectAttempts: 2,
+            lastFailure: { playaErrorCode: PlayerErrorCode.CMAF_INIT_TIMEOUT },
+          },
+        });
+        expect(playerOptions).toHaveLength(3);
+      });
+
+      it('leaves 4 more outages within 10 minutes after one that took 4 attempts', async () => {
         const emit = stubPlaya();
         const media = await recoverPaused(emit);
 
-        await vi.advanceTimersByTimeAsync(after);
-        await lose(emit, code);
+        for (const wait of [2_000, 4_000, 8_000]) {
+          await vi.advanceTimersByTimeAsync(10_000);
+          await lose(emit, PlayerErrorCode.CMAF_INIT_TIMEOUT);
+          await vi.advanceTimersByTimeAsync(wait);
+          recover(emit, { frame: false });
+        }
+
+        for (let outage = 0; outage < 4; outage++) {
+          await vi.advanceTimersByTimeAsync(30_000);
+          await lose(emit);
+          await vi.advanceTimersByTimeAsync(1_000);
+          recover(emit, { frame: false });
+        }
 
         expect(media.error).toBeNull();
 
-        await vi.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(30_000);
+        await lose(emit);
 
-        expect(playerOptions).toHaveLength(2);
-
-        await vi.advanceTimersByTimeAsync(1_000);
-
-        expect(playerOptions).toHaveLength(3);
-        expect(media.error).toBeNull();
+        expect(media.error?.data).toMatchObject({ capped: true });
       });
 
       it('reports a refusal 30 s after a reconnect at once', async () => {

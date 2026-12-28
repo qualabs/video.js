@@ -65,7 +65,7 @@ lost connection, a starved stream, a wedged media element or an unrecoverable ga
 A first load that fails, an on-demand stream, a codec or catalog the browser cannot play, and invalid init data still
 fail at once.
 
-- The media fires `emptied` once, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
+- The media fires `emptied`, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
   keeps its value: a stream that was playing resumes at live on the new Player's first frame (audio-only LOC, which has
   no frames, once its catalog loads), and one that was paused comes back paused once its catalog loads. `play()` and
   `pause()` during the outage take effect on that Player. On LOC, a `pause()` ends the outage once the Player has its
@@ -74,14 +74,15 @@ fail at once.
 - Up to 6 attempts follow waits of 1, 2, 4, 8, 8 and 8 s, each with ±20% jitter, and an attempt that has not played
   within 15 s fails. A relay that refuses the stream during an attempt is retried, as its publisher may not be back yet,
   and so is a refusal or a CMAF first-frame timeout within 30 s of a reconnect, since a stream that comes back paused,
-  or audio-only, ends its outage before any media arrives.
+  or audio-only, ends its outage before any media arrives. That outage then goes on: the media fires `emptied` again,
+  its attempts carry over, and it counts once toward the limit of outages below.
   An object tunes the budget: `{ attempts, delaysMs, attemptTimeoutMs }`. The attempts used count again from zero for
   an outage that starts 30 s or more after the last reconnect, or after a new `source` or `load()`.
 - Once the attempts run out, `error` reports a network error (2) if the last attempt could not connect, was refused or
   timed out, and otherwise the code of the error that started the outage. `error.data` adds `reconnectAttempts` and
-  `lastFailure` to `playaErrorCode` and `message`. More than 5 outages within 10 minutes report the error at once, with
-  `capped: true`. Either way the error counts as after metadata, so `play()` does not reject with `NotSupportedError`
-  unless the code is 4. Turning `reconnect` off during an outage reports the error at once.
+  `lastFailure` to that error's `playaErrorCode` and `message`. More than 5 outages within 10 minutes report the error
+  at once, with `capped: true`. Either way the error counts as after metadata, so `play()` does not reject with
+  `NotSupportedError` unless the code is 4. Turning `reconnect` off during an outage reports the error at once.
 - The new Player starts at the live edge. A rendition, audio track or view picked before the outage goes back to
   automatic or the default.
 
