@@ -19,8 +19,8 @@ import {
 import { createTimeRange } from '@videojs/media/dom';
 import { MediaTracksMixin } from '@videojs/media/media-tracks';
 import { abortable } from '@videojs/utils/events';
-import { noop } from '@videojs/utils/function';
-import { isUndefined } from '@videojs/utils/predicate';
+import { createPublicPromise, noop, type PublicPromise } from '@videojs/utils/function';
+import { isBoolean, isUndefined } from '@videojs/utils/predicate';
 
 import { OpenMoqMediaTracksMixin } from './media-tracks';
 
@@ -52,6 +52,35 @@ const playaErrorCodeToMediaErrorCode: Record<number, number> = {
 
 const NO_SUPPORTED_SOURCES = 'The element has no supported sources.';
 
+const RECONNECT_DEFAULTS: Required<OpenMoqReconnectOptions> = {
+  attempts: 6,
+  delaysMs: [1_000, 2_000, 4_000, 8_000, 8_000, 8_000],
+  attemptTimeoutMs: 15_000,
+};
+const RECONNECT_JITTER = 0.2;
+const RECONNECT_SETTLE_MS = 30_000;
+const MAX_OUTAGES_PER_WINDOW = 5;
+const OUTAGE_WINDOW_MS = 600_000;
+
+const reconnectTriggerCodes = new Set<number>([
+  PlayerErrorCode.CONNECTION_LOST,
+  PlayerErrorCode.CONTROL_STREAM_LOST,
+  PlayerErrorCode.MEDIA_STARVED,
+  PlayerErrorCode.MEDIA_ELEMENT_WEDGED,
+  PlayerErrorCode.MEDIA_GAP_UNRECOVERABLE,
+  PlayerErrorCode.VIDEO_DECODE_ERROR,
+  PlayerErrorCode.AUDIO_DECODE_ERROR,
+  PlayerErrorCode.SEEK_FAILED,
+]);
+
+const notBackYetCodes = new Set<number>([
+  PlayerErrorCode.SUBSCRIPTION_REFUSED,
+  PlayerErrorCode.ALL_TRACKS_REFUSED,
+  PlayerErrorCode.CATALOG_LOAD_FAILED,
+  PlayerErrorCode.LOAD_FAILED,
+  PlayerErrorCode.CMAF_INIT_TIMEOUT,
+]);
+
 /**
  * Connection fields for one broadcast, passed to the Playa `Player` as-is.
  *
@@ -74,15 +103,41 @@ interface Stall {
 }
 
 /** @internal */
+export interface OpenMoqReconnectOptions {
+  attempts?: number;
+  /** Each wait gets ±20% jitter; attempts past the end reuse the last one. */
+  delaysMs?: number[];
+  attemptTimeoutMs?: number;
+}
+
+/** @internal */
 export interface OpenMoqAdapterProps {
   src: string;
   source: OpenMoqSource | null;
+  reconnect: boolean | OpenMoqReconnectOptions;
+}
+
+interface ReconnectFailure {
+  playaErrorCode?: number;
+  message?: string;
+  cause?: unknown;
+  timedOut?: boolean;
+}
+
+interface Outage {
+  trigger: MediaError;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  attemptLoad: Promise<void>;
+  attemptLoaded: boolean;
+  lastFailure: ReconnectFailure | undefined;
+  recovered: PublicPromise<void>;
 }
 
 class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   static readonly defaultProps: OpenMoqAdapterProps = {
     src: '',
     source: null,
+    reconnect: false,
   };
 
   /** Engine this media plays through, reported to analytics such as Mux Data. */
@@ -117,6 +172,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #generation = 0;
   #loading: Promise<void> = Promise.resolve();
   #teardown: Promise<void> = Promise.resolve();
+  #reconnect: boolean | OpenMoqReconnectOptions = OpenMoqAdapterCore.defaultProps.reconnect;
+  #outage: Outage | null = null;
+  #reconnectAttempts = 0;
+  #lastReconnectAt = Number.NEGATIVE_INFINITY;
+  #lastOutageTrigger: MediaError | null = null;
+  #outageStartTimes: number[] = [];
 
   /** The Playa `Player` for the current source (null until one is created, and once its load fails). */
   get engine(): Player | null {
@@ -146,6 +207,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (!this.#video) return;
 
     this.#generation++;
+    this.#stopReconnecting();
     this.#abortPlay();
     this.#release();
     this.#paused = true;
@@ -174,7 +236,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   }
 
   get currentSrc(): string {
-    return this.#player || this.#error ? this.src : '';
+    return this.#player || this.#error || this.#outage ? this.src : '';
   }
 
   get source(): OpenMoqSource | null {
@@ -190,6 +252,16 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     this.#reload();
     this.dispatchEvent(new Event('sourcechange'));
+  }
+
+  get reconnect(): boolean | OpenMoqReconnectOptions {
+    return this.#reconnect;
+  }
+  /** A change never reloads; turning it off during an outage reports the error at once. */
+  set reconnect(value: boolean | OpenMoqReconnectOptions) {
+    this.#reconnect = value;
+
+    if (!value && this.#outage) this.#giveUpReconnecting();
   }
 
   get readyState(): MediaReadyStateValue {
@@ -267,6 +339,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   async play(): Promise<void> {
     const { signal } = this.#playAbort;
 
+    if (this.#outage) return this.#playWhileReconnecting(this.#outage, signal);
+
     await abortable(this.#loading, signal);
     signal.throwIfAborted();
 
@@ -295,6 +369,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       this.dispatchEvent(new Event('timeupdate'));
       this.dispatchEvent(new Event('pause'));
     }
+
+    if (this.#player && this.#outage?.attemptLoaded && this.#readyState >= MediaReadyState.HAVE_METADATA)
+      this.#finishReconnectingWhilePaused(this.#player);
   }
 
   get volume(): number {
@@ -388,6 +465,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #reload(): void {
     const generation = ++this.#generation;
 
+    this.#stopReconnecting();
+    this.#reconnectAttempts = 0;
+    this.#lastReconnectAt = Number.NEGATIVE_INFINITY;
+    this.#lastOutageTrigger = null;
+    this.#outageStartTimes = [];
     this.#abortPlay();
     this.#paused = true;
     this.#loading = this.#rebuild(generation).catch((cause) => {
@@ -550,6 +632,19 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (!canPlay) await abortable(new Promise<never>(noop), signal);
   }
 
+  // Stays pending if the retries run out, as `#playAfterError` does.
+  async #playWhileReconnecting(outage: Outage, signal: AbortSignal): Promise<void> {
+    if (this.#paused) {
+      this.#paused = false;
+      this.dispatchEvent(new Event('play'));
+      this.dispatchEvent(new Event('waiting'));
+    }
+
+    if (outage.attemptLoaded) this.#player?.play();
+
+    await abortable(outage.recovered, signal);
+  }
+
   #release(): void {
     const player = this.#player;
     const streamTypeKnown = this.streamType !== MediaStreamTypes.UNKNOWN;
@@ -613,6 +708,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #failLoad(error: MediaError): void {
     const beforeMetadata = this.#readyState < MediaReadyState.HAVE_METADATA;
 
+    this.#stopReconnecting();
     this.#release();
     this.#fail(error, beforeMetadata);
   }
@@ -659,6 +755,14 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('durationchange'));
     this.dispatchEvent(new Event('streamtypechange'));
     this.#dispatchTargetLiveWindowChange(targetLiveWindow);
+
+    // Audio-only LOC never reports a first frame.
+    const audioOnlyLoc = onCanvas && player.levels.length === 0;
+
+    if (!this.#outage) return;
+
+    if (this.#paused) this.#finishReconnectingWhilePaused(player);
+    else if (audioOnlyLoc) this.#finishReconnecting(this.#outage);
   }
 
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
@@ -701,6 +805,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       return;
     }
 
+    if (this.#outage) {
+      this.#failAttempt({ playaErrorCode: code, message });
+      return;
+    }
+
     if (__DEV__) console.warn(`[openmoq-video] Playa failed with error 0x${code.toString(16)}: ${message}`);
 
     const mediaErrorCode = playaErrorCodeToMediaErrorCode[code] ?? MediaError.MEDIA_ERR_CUSTOM;
@@ -708,8 +817,184 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const error = new MediaError(useCanonicalMessage ? undefined : message, mediaErrorCode, true);
 
     error.data = { playaErrorCode: code, message };
+
+    const justReconnected = performance.now() - this.#lastReconnectAt < RECONNECT_SETTLE_MS;
+    const outageGoesOn = justReconnected && notBackYetCodes.has(code);
+    const canReconnect = reconnectTriggerCodes.has(code) || outageGoesOn;
+
+    if (this.#reconnect && !this.#error && canReconnect && this.streamType === MediaStreamTypes.LIVE) {
+      if (outageGoesOn) this.#startReconnecting(this.#lastOutageTrigger ?? error, { playaErrorCode: code, message });
+      else this.#startReconnecting(error);
+
+      return;
+    }
+
     this.#seeking = false;
     this.#fail(error);
+  }
+
+  #startReconnecting(trigger: MediaError, lastFailure?: ReconnectFailure): void {
+    const now = performance.now();
+    const continuesLastOutage = !!lastFailure;
+
+    if (!continuesLastOutage) {
+      this.#outageStartTimes = [...this.#outageStartTimes.filter((at) => now - at < OUTAGE_WINDOW_MS), now];
+
+      const tooManyOutages = this.#outageStartTimes.length > MAX_OUTAGES_PER_WINDOW;
+
+      if (tooManyOutages) {
+        trigger.data = { ...trigger.data, reconnectAttempts: 0, capped: true };
+        this.#seeking = false;
+        this.#fail(trigger);
+        return;
+      }
+    }
+
+    if (now - this.#lastReconnectAt >= RECONNECT_SETTLE_MS) this.#reconnectAttempts = 0;
+
+    // The dead Player can still emit, but must finish dispatching this error before it is released.
+    for (const unsubscribe of this.#unsubscribes) unsubscribe();
+
+    const outage: Outage = {
+      trigger,
+      timer: undefined,
+      attemptLoad: Promise.resolve(),
+      attemptLoaded: false,
+      lastFailure,
+      recovered: createPublicPromise(),
+    };
+
+    this.#unsubscribes = [];
+    this.#outage = outage;
+    queueMicrotask(() => {
+      if (this.#outage !== outage) return;
+
+      this.#release();
+      this.dispatchEvent(new Event('emptied'));
+
+      if (!this.#paused) this.dispatchEvent(new Event('waiting'));
+
+      this.#scheduleAttempt(outage);
+    });
+  }
+
+  #scheduleAttempt(outage: Outage): void {
+    const { attempts, delaysMs } = this.#reconnectOptions();
+
+    if (this.#reconnectAttempts >= attempts) {
+      this.#giveUpReconnecting();
+      return;
+    }
+
+    const attempt = ++this.#reconnectAttempts;
+    const delay = delaysMs[Math.min(attempt, delaysMs.length) - 1] ?? 0;
+    const wait = delay * (1 + RECONNECT_JITTER * (2 * Math.random() - 1));
+
+    if (__DEV__)
+      console.warn(`[openmoq-video] Reconnecting (attempt ${attempt}/${attempts} in ${Math.round(wait)} ms).`);
+
+    outage.timer = setTimeout(() => this.#runAttempt(outage), wait);
+  }
+
+  async #runAttempt(outage: Outage): Promise<void> {
+    const generation = ++this.#generation;
+
+    // A frozen relay can hold up the teardown, which must not count against the attempt timeout.
+    await this.#teardown;
+
+    if (generation !== this.#generation) return;
+
+    const { attemptTimeoutMs } = this.#reconnectOptions();
+
+    outage.timer = setTimeout(() => this.#failAttempt({ timedOut: true }, generation), attemptTimeoutMs);
+    outage.attemptLoad = this.#rebuild(generation);
+    outage.attemptLoad.then(
+      () => this.#onAttemptLoaded(outage, generation),
+      (cause) => this.#failAttempt({ cause }, generation)
+    );
+  }
+
+  #onAttemptLoaded(outage: Outage, generation: number): void {
+    if (generation !== this.#generation) return;
+
+    outage.attemptLoaded = true;
+
+    if (!this.#paused) this.#player?.play();
+  }
+
+  // A Player's `load()` can still reject after its fatal error, so the generation counts its failure once.
+  #failAttempt(failure: ReconnectFailure, generation = this.#generation): void {
+    const outage = this.#outage;
+    if (!outage || generation !== this.#generation) return;
+
+    const code = failure.playaErrorCode;
+
+    clearTimeout(outage.timer);
+    outage.lastFailure = failure;
+    outage.attemptLoaded = false;
+    this.#generation++;
+    this.#release();
+
+    const retryable = isUndefined(code) || reconnectTriggerCodes.has(code) || notBackYetCodes.has(code);
+
+    if (retryable) this.#scheduleAttempt(outage);
+    else this.#giveUpReconnecting();
+  }
+
+  // Playa fails a CMAF Player paused after `play()` at its first-frame deadline, so that one keeps reconnecting.
+  #finishReconnectingWhilePaused(player: Player): void {
+    if (!this.#outage || (player.activeMediaType === 'video' && player.state === 'paused')) return;
+
+    this.#liveOnPlay = true;
+    this.#finishReconnecting(this.#outage);
+  }
+
+  #finishReconnecting(outage: Outage): void {
+    clearTimeout(outage.timer);
+    this.#outage = null;
+    this.#lastReconnectAt = performance.now();
+    this.#lastOutageTrigger = outage.trigger;
+    this.#loading = outage.attemptLoad.catch(noop);
+    outage.recovered.resolve();
+
+    if (this.#paused) this.#startLiveProgress();
+  }
+
+  // Fails as after metadata so `play()` does not reject, as when a media element loses its network.
+  #giveUpReconnecting(): void {
+    const outage = this.#outage;
+    if (!outage) return;
+
+    const { trigger, lastFailure } = outage;
+    const code = lastFailure?.playaErrorCode;
+    const failedToConnect = !!lastFailure && (isUndefined(code) || notBackYetCodes.has(code));
+    const error = new MediaError(undefined, failedToConnect ? MediaError.MEDIA_ERR_NETWORK : trigger.code, true);
+
+    error.data = { ...trigger.data, reconnectAttempts: this.#reconnectAttempts, lastFailure };
+
+    if (__DEV__)
+      console.warn(`[openmoq-video] Gave up reconnecting after ${this.#reconnectAttempts} attempts.`, lastFailure);
+
+    clearTimeout(outage.timer);
+    this.#outage = null;
+    this.#generation++;
+    this.#release();
+    this.#fail(error, false);
+  }
+
+  #stopReconnecting(): void {
+    clearTimeout(this.#outage?.timer);
+    this.#outage = null;
+  }
+
+  #reconnectOptions(): Required<OpenMoqReconnectOptions> {
+    const options = isBoolean(this.#reconnect) ? {} : this.#reconnect;
+
+    return {
+      attempts: options.attempts ?? RECONNECT_DEFAULTS.attempts,
+      delaysMs: options.delaysMs ?? RECONNECT_DEFAULTS.delaysMs,
+      attemptTimeoutMs: options.attemptTimeoutMs ?? RECONNECT_DEFAULTS.attemptTimeoutMs,
+    };
   }
 
   // Playa keeps reporting `muted: true` until `unmute()` settles, so only the level is taken from here.
@@ -844,6 +1129,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     }
 
     if (!this.paused) this.#dispatchPlaying();
+
+    if (this.#outage) this.#finishReconnecting(this.#outage);
   }
 
   // Before the first frame the store already shows waiting from `play`, and while paused there is nothing to show.
