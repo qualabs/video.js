@@ -307,7 +307,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (this.streamType !== MediaStreamTypes.LIVE || this.ended) return Number.NaN;
 
     const duration = this.#player?.duration;
-    if (this.#dvr && !isUndefined(duration)) return duration / 1000;
+    if (!isUndefined(duration)) return duration / 1000;
 
     const anchor = this.#liveEdgeAnchor;
     if (!anchor) return this.currentTime;

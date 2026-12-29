@@ -2154,7 +2154,7 @@ describe('OpenMoqAdapter', () => {
       expect(media.targetLiveWindow).toBe(0);
     });
 
-    it("changes as Playa's window opens with its newest entry and is lost on a later tick", async () => {
+    it("changes as Playa's window opens and is lost on a later tick, with the edge left at Playa's last timeline entry", async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 
       const emit = stubPlaya();
@@ -2175,8 +2175,8 @@ describe('OpenMoqAdapter', () => {
       vi.advanceTimersByTime(1_000);
 
       expect(media.targetLiveWindow).toBe(0);
-      expect(timeRanges(media.seekable)).toEqual([[15.5, 15.5]]);
-      expect(media.liveEdgeStart).toBe(15.5);
+      expect(timeRanges(media.seekable)).toEqual([[12.5, 12.5]]);
+      expect(media.liveEdgeStart).toBe(12.5);
       expect(events).toEqual(['targetlivewindowchange', 'targetlivewindowchange']);
     });
     it('stays Infinity, with an empty window at the newest entry, when the start passes a timeline that stops arriving', async () => {
@@ -2527,6 +2527,29 @@ describe('OpenMoqAdapter', () => {
         expect(media.currentTime).toBeLessThan(media.liveEdgeStart);
       }
     );
+
+    it("is Playa's newest timeline entry without a seek window, when LOC maps its resume at live", async () => {
+      const emit = stubPlaya();
+      const media = setup();
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const { seekable, seekableStart, duration } = stubTimeline();
+
+      seekable.mockReturnValue(false);
+      seekableStart.mockReturnValue(undefined);
+
+      const { currentTime } = await startPlaying(media, emit, 'canvas');
+
+      now.mockReturnValue(4_000);
+      emit('pause', {});
+      duration.mockReturnValue(22_500);
+      now.mockReturnValue(14_000);
+      emit('play', {});
+      now.mockReturnValue(14_400);
+      currentTime.mockReturnValue(22_500);
+
+      expect(media.targetLiveWindow).toBe(0);
+      expect(media.liveEdgeStart).toBe(22.5);
+    });
   });
 
   describe('duration', () => {
