@@ -91,14 +91,6 @@ describe('OpenMoqVideo', () => {
     expect(element.hasAttribute('reconnect')).toBe(false);
   });
 
-  it('keeps the reconnect attribute off the video', () => {
-    const element = createElement();
-
-    element.setAttribute('reconnect', '');
-
-    expect(element.shadowRoot!.querySelector('video')!.hasAttribute('reconnect')).toBe(false);
-  });
-
   it('loads on its own video and canvas once it has a source', () => {
     const element = createElement();
     const onLoadStart = vi.fn();

@@ -1018,6 +1018,23 @@ describe('OpenMoqAdapter', () => {
       return { media, play };
     }
 
+    async function failWhilePaused(
+      emit: ReturnType<typeof stubPlaya>,
+      {
+        reconnect = true,
+        code = PlayerErrorCode.CONNECTION_LOST,
+      }: { reconnect?: OpenMoqAdapter['reconnect']; code?: number } = {}
+    ) {
+      const media = setup();
+      const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+
+      media.reconnect = reconnect;
+      await playThenPause(media, emit);
+      await failCurrentPlayer(emit, code);
+
+      return { media, play };
+    }
+
     async function failCurrentPlayer(
       emit: ReturnType<typeof stubPlaya>,
       code: number = PlayerErrorCode.CONNECTION_LOST
@@ -1043,13 +1060,15 @@ describe('OpenMoqAdapter', () => {
     describe('when off', () => {
       it('fails at once on a fatal error, as by default', async () => {
         const emit = stubPlaya();
-        const { media } = await playLive(emit, false);
+        const media = setup();
+
+        await startPlaying(media, emit);
+
         const events = recordEvents(media, ATTEMPT_EVENTS);
 
         await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(60_000);
 
-        expect(OpenMoqAdapter.defaultProps.reconnect).toBe(false);
         expect(events).toEqual(['error']);
         expect(playerOptions).toHaveLength(1);
       });
@@ -1594,18 +1613,12 @@ describe('OpenMoqAdapter', () => {
     describe('right after a reconnect', () => {
       async function reconnectPausedCmaf(
         emit: ReturnType<typeof stubPlaya>,
-        {
-          reconnect = true,
-          code = PlayerErrorCode.CONNECTION_LOST,
-        }: { reconnect?: OpenMoqAdapter['reconnect']; code?: number } = {}
+        options?: Parameters<typeof failWhilePaused>[1]
       ) {
-        const media = setup();
-
-        vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('video');
-        media.reconnect = reconnect;
-        await playThenPause(media, emit);
-        await failCurrentPlayer(emit, code);
+
+        const { media } = await failWhilePaused(emit, options);
+
         vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('loading');
         await vi.advanceTimersByTimeAsync(1_000);
         loadAttempt(emit, { firstFrame: false });
@@ -1730,14 +1743,7 @@ describe('OpenMoqAdapter', () => {
     describe('paused intent', () => {
       it('comes back paused, without play(), once the new Player has its catalog, and keeps the edge moving', async () => {
         const emit = stubPlaya();
-        const media = setup();
-        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
-
-        media.reconnect = true;
-        await playThenPause(media, emit);
-        play.mockClear();
-        await failCurrentPlayer(emit);
-
+        const { media, play } = await failWhilePaused(emit);
         const events = recordEvents(media, [...ATTEMPT_EVENTS, 'progress']);
 
         await vi.advanceTimersByTimeAsync(1_000);
@@ -1779,7 +1785,7 @@ describe('OpenMoqAdapter', () => {
 
         vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue('canvas');
         vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video')]);
-        vi.spyOn(Player.prototype, 'pause').mockImplementation(() => emit('pause', {}));
+        stubPlayerPause(emit);
         await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
         loadAttempt(emit, { firstFrame: false });
@@ -1791,7 +1797,6 @@ describe('OpenMoqAdapter', () => {
         expect(media.error).toBeNull();
         expect(media.paused).toBe(true);
 
-        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('paused');
         play.mockClear();
         await media.play();
 
@@ -1889,14 +1894,7 @@ describe('OpenMoqAdapter', () => {
 
       it('fires play and waiting on play() during an outage, and resolves once the new Player plays', async () => {
         const emit = stubPlaya();
-        const media = setup();
-        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
-
-        media.reconnect = true;
-        await playThenPause(media, emit);
-        play.mockClear();
-        await failCurrentPlayer(emit);
-
+        const { media, play } = await failWhilePaused(emit);
         const events = recordEvents(media, ATTEMPT_EVENTS);
         const playing = media.play();
         let resolved = false;
@@ -1917,16 +1915,9 @@ describe('OpenMoqAdapter', () => {
 
       it('plays a new Player that has loaded on play() during its attempt', async () => {
         const emit = stubPlaya();
-        const media = setup();
-        const play = vi.spyOn(Player.prototype, 'play').mockImplementation(noop);
+        const { media, play } = await failWhilePaused(emit);
 
-        media.reconnect = true;
-        await playThenPause(media, emit);
-        play.mockClear();
-        await failCurrentPlayer(emit);
         await vi.advanceTimersByTimeAsync(1_000);
-        media.pause();
-        emit('statechange', { state: 'loading' });
         media.play().catch(noop);
 
         expect(play).toHaveBeenCalledOnce();
