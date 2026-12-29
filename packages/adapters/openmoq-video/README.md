@@ -109,8 +109,9 @@ Its exports are internal and may change without a major release.
 - On CMAF, Playa fails a Player paused after `play()` and before its first frame once its 10 s first-frame deadline
   passes, so a first load paused that early reports a media error (3).
 - A recorded audio-only stream is `on-demand` with a `NaN` duration: the duration comes from the catalog's video track.
-- Once Playa loses its media timeline (for example, on a session handover), the live edge stays at the last timeline
-  entry, since Playa keeps reporting that entry as its `duration`.
+- When Playa's media timeline stops updating or goes away (for example, after a catalog update), the live edge stays at
+  its last entry, since Playa keeps reporting that entry as its `duration`. The LIVE indicator can then stay lit behind
+  live, while a seek to live still reaches it.
 
 ## License
 

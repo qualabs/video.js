@@ -2542,6 +2542,7 @@ describe('OpenMoqAdapter', () => {
       now.mockReturnValue(4_000);
       emit('pause', {});
       duration.mockReturnValue(22_500);
+      emit('durationchange', { duration: 22_500 });
       now.mockReturnValue(14_000);
       emit('play', {});
       now.mockReturnValue(14_400);
@@ -2549,6 +2550,7 @@ describe('OpenMoqAdapter', () => {
 
       expect(media.targetLiveWindow).toBe(0);
       expect(media.liveEdgeStart).toBe(22.5);
+      expect(timeRanges(media.seekable)).toEqual([[22.5, 22.5]]);
     });
   });
 

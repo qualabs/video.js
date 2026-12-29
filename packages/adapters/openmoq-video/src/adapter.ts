@@ -300,9 +300,9 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return this.#dvr ? Number.POSITIVE_INFINITY : 0;
   }
 
-  // With a media timeline, the live edge is its newest entry. Without one Playa exposes no live edge, so it is
-  // estimated: it starts at the newest group and then runs on wall time from `playing`. A pause leaves the playhead
-  // behind it, and so does a stall.
+  // Once Playa has a media timeline, the live edge is its newest entry, which Playa keeps as `duration` even after the
+  // timeline goes away. Without one Playa exposes no live edge, so it is estimated: it starts at the newest group and
+  // then runs on wall time from `playing`. A pause leaves the playhead behind it, and so does a stall.
   get liveEdgeStart(): number {
     if (this.streamType !== MediaStreamTypes.LIVE || this.ended) return Number.NaN;
 
