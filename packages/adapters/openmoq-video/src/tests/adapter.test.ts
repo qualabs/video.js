@@ -2234,16 +2234,140 @@ describe('OpenMoqAdapter', () => {
       expect(media.duration).toBeNaN();
     });
 
-    it('follows the catalog track of the current level', async () => {
+    it('takes the on-demand duration from the catalog track of the current level', async () => {
       const emit = stubPlaya();
       const media = setup();
 
-      stubCatalog([{ name: 'video-1080p', packaging: 'cmaf', isLive: true }, ON_DEMAND_TRACK]);
+      stubCatalog([{ name: 'video-1080p', packaging: 'cmaf', isLive: false }, ON_DEMAND_TRACK]);
       vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-1080p'), level(1, 'video-720p')]);
       vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(1);
       await loadMetadata(media, emit);
 
       expect(media.streamType).toBe('on-demand');
+      expect(media.duration).toBe(30);
+    });
+
+    it('takes liveness from Playa, not from the catalog video track', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([{ name: 'video-720p', packaging: 'cmaf', isLive: true }]);
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: false, levels: [], audioTracks: [] });
+
+      expect(media.streamType).toBe('on-demand');
+    });
+
+    it('is on-demand for a recorded audio-only stream', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([]);
+      media.source = SOURCE;
+      await nextEvent(media, 'loadstart');
+      emit('statechange', { state: 'loading' });
+      emit('ready', { isLive: false, levels: [], audioTracks: [] });
+
+      expect(media.streamType).toBe('on-demand');
+      expect(media.duration).toBeNaN();
+    });
+
+    it("turns on-demand on livechange, with the catalog's duration, and stops the progress tick", async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([{ name: 'video-720p', packaging: 'cmaf', isLive: true }]);
+      stubTimeline();
+      await startPlaying(media, emit);
+      stubCatalog([{ ...ON_DEMAND_TRACK, name: 'video-720p' }]);
+
+      const events = recordEvents(media, [...LIVE_EVENTS, 'progress']);
+
+      emit('livechange', { isLive: false });
+
+      expect(events).toEqual(['durationchange', 'streamtypechange', 'targetlivewindowchange', 'progress']);
+      expect(liveValues(media)).toEqual({
+        streamType: 'on-demand',
+        duration: 30,
+        targetLiveWindow: Number.NaN,
+        liveEdgeStart: Number.NaN,
+      });
+      expect(media.seekable.length).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('turns live on livechange, with a fresh live edge, seekable at the edge and progress every second', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      const currentLevel = vi.spyOn(Player.prototype, 'currentLevel', 'get').mockReturnValue(0);
+
+      stubCatalog([ON_DEMAND_TRACK, { name: 'video-1080p', packaging: 'cmaf', isLive: true }]);
+      vi.spyOn(Player.prototype, 'levels', 'get').mockReturnValue([level(0, 'video-720p'), level(1, 'video-1080p')]);
+
+      const { currentTime } = await startPlaying(media, emit);
+
+      vi.advanceTimersByTime(60_000);
+      currentTime.mockReturnValue(70_000);
+      currentLevel.mockReturnValue(1);
+
+      const events = recordEvents(media, [...LIVE_EVENTS, 'progress']);
+
+      emit('livechange', { isLive: true });
+
+      expect(events).toEqual(['durationchange', 'streamtypechange', 'targetlivewindowchange', 'progress']);
+      expect(liveValues(media)).toEqual({
+        streamType: 'live',
+        duration: Number.POSITIVE_INFINITY,
+        targetLiveWindow: 0,
+        liveEdgeStart: 70,
+      });
+      expect(timeRanges(media.seekable)).toEqual([[70, 70]]);
+
+      vi.advanceTimersByTime(3_000);
+
+      expect(events.slice(4)).toEqual(['progress', 'progress', 'progress']);
+
+      emit('pause', {});
+      emit('play', {});
+      vi.advanceTimersByTime(2_000);
+
+      expect(media.liveEdgeStart).toBe(72);
+    });
+
+    it('starts no progress tick on a livechange to live before play', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+      const emit = stubPlaya();
+      const media = setup();
+
+      stubCatalog([ON_DEMAND_TRACK]);
+      await loadMetadata(media, emit);
+      stubCatalog([{ name: 'video-720p', packaging: 'cmaf', isLive: true }]);
+      emit('livechange', { isLive: true });
+
+      expect(media.streamType).toBe('live');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('fires nothing for a livechange of a replaced Player', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      media.load();
+
+      const events = recordEvents(media, [...LIVE_EVENTS, 'progress']);
+
+      emit('livechange', { isLive: false });
+
+      expect(events).toEqual([]);
     });
 
     it('resets from on-demand without a live window change when the source is cleared', async () => {
@@ -2372,6 +2496,37 @@ describe('OpenMoqAdapter', () => {
       expect(media.liveEdgeStart).toBe(72.5);
       expect(timeRanges(media.seekable)).toEqual([[2.5, 72.5]]);
     });
+
+    it.each([
+      { path: 'LOC', mediaType: 'canvas' as const },
+      { path: 'CMAF', mediaType: 'video' as const },
+    ])(
+      "stays at Playa's newest timeline entry when $path currentTime jumps onto the media timeline",
+      async ({ mediaType }) => {
+        const emit = stubPlaya();
+        const media = setup();
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+        const currentTime = vi.spyOn(Player.prototype, 'currentTime', 'get').mockReturnValue(0);
+
+        stubTimeline();
+        vi.spyOn(Player.prototype, 'activeMediaType', 'get').mockReturnValue(mediaType);
+        vi.spyOn(Player.prototype, 'state', 'get').mockReturnValue('playing');
+        await loadMetadata(media, emit);
+        emit('statechange', { state: 'playing' });
+        emit('play', {});
+        emit('playing', {});
+        now.mockReturnValue(2_000);
+        currentTime.mockReturnValue(12_500);
+
+        expect(media.liveEdgeStart).toBe(12.5);
+        expect(media.currentTime).toBeGreaterThanOrEqual(media.liveEdgeStart);
+
+        currentTime.mockReturnValue(11_000);
+
+        expect(media.liveEdgeStart).toBe(12.5);
+        expect(media.currentTime).toBeLessThan(media.liveEdgeStart);
+      }
+    );
   });
 
   describe('duration', () => {

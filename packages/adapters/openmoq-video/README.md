@@ -108,6 +108,7 @@ Its exports are internal and may change without a major release.
   resumes each pause where it paused. A seek to live still reaches the edge by seeking to the newest entry.
 - On CMAF, Playa fails a Player paused after `play()` and before its first frame once its 10 s first-frame deadline
   passes, so a first load paused that early reports a media error (3).
+- A recorded audio-only stream is `on-demand` with a `NaN` duration: the duration comes from the catalog's video track.
 
 ## License
 

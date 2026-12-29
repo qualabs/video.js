@@ -95,7 +95,8 @@ interface LiveEdgeAnchor {
   wallTime: number;
 }
 
-// LOC play time runs through stalls, so a LOC stall holds `currentTime` and ends on the next drawn frame instead.
+// Playa's own LOC hold ends at the next `play()`, even while frames are still missing, so a LOC stall holds
+// `currentTime` until the next drawn frame.
 interface Stall {
   currentTime: number;
   onCanvas: boolean;
@@ -155,6 +156,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #failedBeforeMetadata = false;
   #volume = 1;
   #muted = false;
+  #isLive: boolean | undefined;
   #catalogTrack: CatalogVideoTrack | undefined;
   #liveEdgeAnchor: LiveEdgeAnchor | null = null;
   #stall: Stall | null = null;
@@ -288,7 +290,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   get streamType(): MediaStreamType {
     if (this.#readyState < MediaReadyState.HAVE_METADATA) return MediaStreamTypes.UNKNOWN;
 
-    return this.#catalogTrack?.isLive === false ? MediaStreamTypes.ON_DEMAND : MediaStreamTypes.LIVE;
+    return this.#isLive === false ? MediaStreamTypes.ON_DEMAND : MediaStreamTypes.LIVE;
   }
 
   // Live is a sliding window until Playa has a media timeline to seek in.
@@ -300,7 +302,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
   // With a media timeline, the live edge is its newest entry. Without one Playa exposes no live edge, so it is
   // estimated: it starts at the newest group and then runs on wall time from `playing`. A pause leaves the playhead
-  // behind it, and so does a CMAF stall (LOC play time runs through stalls).
+  // behind it, and so does a stall.
   get liveEdgeStart(): number {
     if (this.streamType !== MediaStreamTypes.LIVE || this.ended) return Number.NaN;
 
@@ -424,7 +426,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     }
   }
 
-  // CMAF: <video>.currentTime, placed on the catalog's media timeline when it has one; LOC: elapsed playback time, held through a stall.
+  // Playa's media timeline once mapped, if it has one; without one, <video>.currentTime on CMAF and elapsed playback
+  // time on LOC.
   get currentTime(): number {
     const stall = this.#stall;
     const time = stall?.onCanvas ? stall.currentTime : this.#player?.currentTime;
@@ -526,7 +529,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#canvas = canvas;
     this.#player = player;
     this.#unsubscribes = [
-      player.on('ready', () => this.#onReady(player, video, canvas)),
+      player.on('ready', ({ isLive }) => this.#onReady(player, video, canvas, isLive)),
       player.on('qualitychange', ({ level }) => this.#onQualityChange(player, canvas, level)),
       player.on('play', () => this.#onPlay()),
       player.on('pause', () => this.#onPause()),
@@ -535,6 +538,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       player.on('seeking', () => this.#onSeeking()),
       player.on('seeked', () => this.#onSeeked(player)),
       player.on('durationchange', () => this.#updateLiveWindow()),
+      player.on('livechange', ({ isLive }) => this.#onLiveChange(player, isLive)),
       player.on('stall', () => this.#onStall(player)),
       player.on('unstall', () => this.#endStall()),
       player.on('volumechange', ({ volume }) => this.#onVolumeChange(volume)),
@@ -657,6 +661,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#player = null;
     this.#playerState = null;
     this.#readyState = MediaReadyState.HAVE_NOTHING;
+    this.#isLive = undefined;
     this.#catalogTrack = undefined;
     this.#liveEdgeAnchor = null;
     this.#stall = null;
@@ -728,7 +733,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return true;
   }
 
-  #onReady(player: Player, video: HTMLVideoElement, canvas: HTMLCanvasElement | null): void {
+  #onReady(player: Player, video: HTMLVideoElement, canvas: HTMLCanvasElement | null, isLive: boolean): void {
     if (this.#failIfCanvasMissing(player, canvas)) return;
 
     const onCanvas = player.activeMediaType === 'canvas';
@@ -744,13 +749,10 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     if (this.#readyState >= MediaReadyState.HAVE_METADATA) return;
 
     const targetLiveWindow = this.targetLiveWindow;
-    // Playa has no `isLive`, so liveness is read once from the catalog at `ready`; catalog updates are not reported.
-    const catalogTracks = player.videoGroups.flatMap((group) => group.tracks);
 
-    this.#catalogTrack = catalogTracks.find((track) => track.name === level?.trackName) ?? catalogTracks[0];
+    this.#isLive = isLive;
     this.#readyState = MediaReadyState.HAVE_METADATA;
-    this.#dvr = this.streamType === MediaStreamTypes.LIVE && this.#hasLiveWindow(player);
-    this.#seekableEnd = this.liveEdgeStart;
+    this.#readLiveState(player);
     this.dispatchEvent(new Event('loadedmetadata'));
     this.dispatchEvent(new Event('durationchange'));
     this.dispatchEvent(new Event('streamtypechange'));
@@ -763,6 +765,35 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     if (this.#paused) this.#finishReconnectingWhilePaused(player);
     else if (audioOnlyLoc) this.#finishReconnecting(this.#outage);
+  }
+
+  #onLiveChange(player: Player, isLive: boolean): void {
+    const targetLiveWindow = this.targetLiveWindow;
+
+    this.#isLive = isLive;
+
+    // CMAF anchors the edge only on its first `playing`, which may have come while on demand.
+    if (isLive) this.#liveEdgeAnchor = null;
+
+    // The catalog track taken at `ready` is a copy, and a live one carries no duration, so it is read again.
+    this.#readLiveState(player);
+
+    if (!isLive) this.#stopLiveProgress();
+    else if (this.#playerState === 'playing' || this.#playerState === 'paused') this.#startLiveProgress();
+
+    this.dispatchEvent(new Event('durationchange'));
+    this.dispatchEvent(new Event('streamtypechange'));
+    this.#dispatchTargetLiveWindowChange(targetLiveWindow);
+    this.dispatchEvent(new Event('progress'));
+  }
+
+  #readLiveState(player: Player): void {
+    const level = player.levels[player.currentLevel] ?? player.levels[0];
+    const catalogTracks = player.videoGroups.flatMap((group) => group.tracks);
+
+    this.#catalogTrack = catalogTracks.find((track) => track.name === level?.trackName) ?? catalogTracks[0];
+    this.#dvr = this.streamType === MediaStreamTypes.LIVE && this.#hasLiveWindow(player);
+    this.#seekableEnd = this.liveEdgeStart;
   }
 
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
@@ -1145,7 +1176,8 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.dispatchEvent(new Event('waiting'));
   }
 
-  // Time-based, since Playa sends no `unstall` for a stall it cancels or skips (jump to live, gap-jump).
+  // Time-based, since Playa sends no `unstall` for a stall that a pause, a seek (a CMAF jump to live too) or a skipped
+  // gap ends.
   #onTimeUpdate(player: Player): void {
     const stall = this.#stall;
 
