@@ -40,11 +40,12 @@ only replaces the relay URL of the current `source`, so on its own it loads noth
 ## Errors
 
 A fatal Playa error becomes the media's `error`, a `MediaError` with the code that fits it: a lost connection, a failed
-media subscription or a failed seek is a network error (2), a decoder failure is a decode error (3), and a catalog that
-fails to load or parse, or a relay that refuses the stream, is source not supported (4). Any other fatal code is a
-custom error (100) with Playa's message. A seek that fails without a fatal error ends with `seeked`, and playback stays
-where it was or goes back to live. Playa's code and message stay in `error.data` as `playaErrorCode` and `message`. A
-recoverable Playa error leaves `error` unset.
+media subscription or a failed seek is a network error (2), a decoder failure, or a failure to set up or restore CMAF
+or LOCMAF media after the first frame, is a decode error (3), and a catalog that fails to load or parse, a CMAF or
+LOCMAF track whose catalog setup cannot configure playback before the first frame, or a relay that refuses the stream,
+is source not supported (4). Any other fatal code is a custom error (100) with Playa's message. A seek that fails
+without a fatal error ends with `seeked`, and playback stays where it was or goes back to live. Playa's code and
+message stay in `error.data` as `playaErrorCode` and `message`. A recoverable Playa error leaves `error` unset.
 
 A browser Playa cannot play in (no WebTransport in a secure context, or no decoder) fails with code 4 before it
 connects, with no `loadstart`, and Playa's support report in `error.data.support`. A relay that closes the session
@@ -62,8 +63,8 @@ report source not supported (4).
 Set `reconnect` (the `reconnect` attribute on `<openmoq-video>`) to build new Players after a fatal error instead of
 failing. It applies only to a live stream that has loaded its metadata, and only to errors a new session can fix: a
 lost connection, a starved stream, a wedged media element or an unrecoverable gap, a decoder failure, and a failed seek.
-A first load that fails, an on-demand stream, a codec or catalog the browser cannot play, and invalid init data still
-fail at once.
+A first load that fails, an on-demand stream, a codec or catalog the browser cannot play, invalid init data, and a
+failure to restore media state during playback (a decode error) still fail at once.
 
 - The media fires `emptied`, then `loadstart` for each attempt, and shows waiting rather than an error. `paused`
   keeps its value: a stream that was playing resumes at live on the new Player's first frame (audio-only LOC, which has

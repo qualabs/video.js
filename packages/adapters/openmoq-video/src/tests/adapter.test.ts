@@ -541,6 +541,7 @@ describe('OpenMoqAdapter', () => {
 
   describe('error', () => {
     it('reports a failed load as a fatal network error with its default message', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const media = setup();
       const onError = vi.fn();
 
@@ -555,6 +556,7 @@ describe('OpenMoqAdapter', () => {
         message: MediaError.defaultMessages[MediaError.MEDIA_ERR_NETWORK],
       });
       expect(media.error?.data).toEqual({ cause: expect.any(Error) });
+      expect(warn).toHaveBeenCalledWith('[openmoq-video] Failed to load the source.', expect.any(Error));
     });
 
     it('clears for a new source and reports its failure again', async () => {
@@ -630,10 +632,11 @@ describe('OpenMoqAdapter', () => {
       expect(media.error).toMatchObject({
         code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
         fatal: true,
-        message: expect.stringContaining('<canvas>'),
+        message: MediaError.defaultMessages[MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
         data: { reason: 'canvas-required' },
       });
       expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('<canvas>'));
       expect(media.engine).toBeNull();
       expect(player?.state).toBe('idle');
       expect(media.currentSrc).toBe(SOURCE.url);
@@ -784,6 +787,57 @@ describe('OpenMoqAdapter', () => {
 
       expect(onError).toHaveBeenCalledOnce();
       expect(media.error?.code).toBe(MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+    });
+
+    it('reports a fatal CMAF_INIT_INVALID before the first frame as source not supported', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await loadMetadata(media, emit);
+      failPlaya(emit, PlayerErrorCode.CMAF_INIT_INVALID);
+
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+    });
+
+    it('reports a fatal CMAF_INIT_INVALID after the first frame as a decode error, and play() then does not reject', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      failPlaya(emit, PlayerErrorCode.CMAF_INIT_INVALID);
+
+      expect(media.error).toMatchObject({
+        code: MediaError.MEDIA_ERR_DECODE,
+        data: { playaErrorCode: PlayerErrorCode.CMAF_INIT_INVALID },
+      });
+      await expect(media.play()).resolves.toBeUndefined();
+    });
+
+    it('reports a CMAF_INIT_INVALID during a stall as a decode error', async () => {
+      const emit = stubPlaya();
+      const media = setup();
+
+      await startPlaying(media, emit);
+      emit('stall', STALL);
+      failPlaya(emit, PlayerErrorCode.CMAF_INIT_INVALID);
+
+      expect(media.error?.code).toBe(MediaError.MEDIA_ERR_DECODE);
+    });
+
+    it('warns once when Playa reports a fatal error before it rejects the load', async () => {
+      const emit = stubPlaya();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const media = setup();
+
+      vi.spyOn(Player.prototype, 'load').mockImplementation(async () => {
+        emit('error', { severity: 'fatal', code: PlayerErrorCode.CATALOG_LOAD_FAILED, message: 'catalog not sent' });
+        throw new Error('catalog not sent');
+      });
+      media.source = SOURCE;
+      await flush();
+
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('0x1205'));
     });
 
     it('keeps a catalog subscription that failed to send, which playa announces before it rejects the load', async () => {
@@ -1122,12 +1176,12 @@ describe('OpenMoqAdapter', () => {
     );
 
     it.each([
-      ['CODEC_UNSUPPORTED', PlayerErrorCode.CODEC_UNSUPPORTED],
-      ['SUBSCRIPTION_REFUSED', PlayerErrorCode.SUBSCRIPTION_REFUSED],
-      ['CATALOG_PARSE_ERROR', PlayerErrorCode.CATALOG_PARSE_ERROR],
-      ['CMAF_INIT_INVALID', PlayerErrorCode.CMAF_INIT_INVALID],
-      ['DATA_STREAM_RESET', PlayerErrorCode.DATA_STREAM_RESET],
-    ])('fails at once on a fatal %s, which a new session cannot fix', async (_name, code) => {
+      ['CODEC_UNSUPPORTED', PlayerErrorCode.CODEC_UNSUPPORTED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['SUBSCRIPTION_REFUSED', PlayerErrorCode.SUBSCRIPTION_REFUSED, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['CATALOG_PARSE_ERROR', PlayerErrorCode.CATALOG_PARSE_ERROR, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED],
+      ['CMAF_INIT_INVALID', PlayerErrorCode.CMAF_INIT_INVALID, MediaError.MEDIA_ERR_DECODE],
+      ['DATA_STREAM_RESET', PlayerErrorCode.DATA_STREAM_RESET, MediaError.MEDIA_ERR_NETWORK],
+    ])('fails at once on a fatal %s, which a new session cannot fix', async (_name, code, mediaErrorCode) => {
       const emit = stubPlaya();
       const { media } = await playLive(emit);
       const events = recordEvents(media, ATTEMPT_EVENTS);
@@ -1135,6 +1189,7 @@ describe('OpenMoqAdapter', () => {
       await failCurrentPlayer(emit, code);
 
       expect(events).toEqual(['error']);
+      expect(media.error?.code).toBe(mediaErrorCode);
       expect(media.error?.data).toEqual({ playaErrorCode: code, message: 'Session closed' });
     });
 

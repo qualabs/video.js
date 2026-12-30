@@ -479,7 +479,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
       // A load the adapter has already failed and released may still reject.
       if (generation !== this.#generation || (this.#error && !this.#player)) return;
 
-      if (__DEV__) console.warn('[openmoq-video] Failed to load the source.', cause);
+      if (__DEV__ && !this.#error) console.warn('[openmoq-video] Failed to load the source.', cause);
 
       const error = new MediaError(undefined, MediaError.MEDIA_ERR_NETWORK, true);
 
@@ -722,11 +722,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   #failIfCanvasMissing(player: Player, canvas: HTMLCanvasElement | null): boolean {
     if (canvas || player.activeMediaType !== 'canvas' || player.levels.length === 0) return false;
 
-    const reason = 'LOC video needs a <canvas> beside the <video>; none was found under its parent.';
+    if (__DEV__) {
+      console.warn('[openmoq-video] LOC video needs a <canvas> beside the <video>; none was found under its parent.');
+    }
 
-    if (__DEV__) console.warn(`[openmoq-video] ${reason}`);
-
-    const error = new MediaError(reason, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true);
+    const error = new MediaError(undefined, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, true);
 
     error.data = { reason: 'canvas-required', activeMediaType: player.activeMediaType };
     this.#failLoad(error);
@@ -850,7 +850,12 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
 
     if (__DEV__) console.warn(`[openmoq-video] Playa failed with error 0x${code.toString(16)}: ${message}`);
 
-    const mediaErrorCode = playaErrorCodeToMediaErrorCode[code] ?? MediaError.MEDIA_ERR_CUSTOM;
+    // Playa also raises CMAF_INIT_INVALID when it cannot restore media state during playback.
+    const failedAfterFirstFrame =
+      code === PlayerErrorCode.CMAF_INIT_INVALID && this.#readyState >= MediaReadyState.HAVE_CURRENT_DATA;
+    const mediaErrorCode = failedAfterFirstFrame
+      ? MediaError.MEDIA_ERR_DECODE
+      : (playaErrorCodeToMediaErrorCode[code] ?? MediaError.MEDIA_ERR_CUSTOM);
     const useCanonicalMessage = mediaErrorCode !== MediaError.MEDIA_ERR_CUSTOM;
     const error = new MediaError(useCanonicalMessage ? undefined : message, mediaErrorCode, true);
 
