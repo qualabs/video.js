@@ -773,7 +773,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     this.#isLive = isLive;
 
     // CMAF anchors the edge only on its first `playing`, which may have come while on demand.
-    if (isLive) this.#liveEdgeAnchor = null;
+    if (isLive && this.#liveEdgeAnchor) this.#anchorLiveEdge();
 
     // The catalog track taken at `ready` is a copy, and a live one carries no duration, so it is read again.
     this.#readLiveState(player);
@@ -792,8 +792,15 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     const catalogTracks = player.videoGroups.flatMap((group) => group.tracks);
 
     this.#catalogTrack = catalogTracks.find((track) => track.name === level?.trackName) ?? catalogTracks[0];
-    this.#dvr = this.streamType === MediaStreamTypes.LIVE && this.#hasLiveWindow(player);
-    this.#seekableEnd = this.liveEdgeStart;
+    this.#readLiveWindow(player);
+  }
+
+  // A window that was open stays open when the stream turns on-demand, since Playa still seeks in its timeline.
+  #readLiveWindow(player: Player): void {
+    const live = this.streamType === MediaStreamTypes.LIVE;
+
+    this.#dvr = (live || this.#dvr) && this.#hasLiveWindow(player);
+    this.#seekableEnd = live || !this.#dvr ? this.liveEdgeStart : (player.duration ?? Number.NaN) / 1000;
   }
 
   #onQualityChange(player: Player, canvas: HTMLCanvasElement | null, level: Level): void {
@@ -1079,12 +1086,11 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
   // is read again on each tick as well as with the newest entry.
   #updateLiveWindow(): void {
     const player = this.#player;
-    if (!player || this.streamType !== MediaStreamTypes.LIVE) return;
+    if (!player || (this.streamType !== MediaStreamTypes.LIVE && !this.#dvr)) return;
 
     const targetLiveWindow = this.targetLiveWindow;
 
-    this.#dvr = this.#hasLiveWindow(player);
-    this.#seekableEnd = this.liveEdgeStart;
+    this.#readLiveWindow(player);
     this.dispatchEvent(new Event('progress'));
     this.#dispatchTargetLiveWindowChange(targetLiveWindow);
   }

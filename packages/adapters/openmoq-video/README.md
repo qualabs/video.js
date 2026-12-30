@@ -89,7 +89,8 @@ fail at once.
 ## Status
 
 The engine is pre-release, so `@openmoq/playa` is pinned to an exact version. The adapter seeks only within the live
-window of a stream that publishes an MSF media timeline (verified on CMAF and LOC), and has no captions.
+window of a stream that publishes an MSF media timeline, a window it keeps if the stream turns on-demand (verified on
+CMAF and LOC), and has no captions.
 Its exports are internal and may change without a major release.
 
 ## Known limitations
@@ -108,11 +109,12 @@ Its exports are internal and may change without a major release.
   catch up or jump to live when playback falls behind, and resumes each pause where it paused. A seek to live still
   reaches the edge by seeking to the newest entry.
 - On CMAF, Playa fails a Player paused after `play()` and before its first frame once its 10 s first-frame deadline
-  passes, so a first load paused that early reports a media error (3).
+  passes, so a first load paused that early reports a media error (3)
+  ([openmoq/moq-playa#141](https://github.com/openmoq/moq-playa/issues/141)).
 - A recorded audio-only stream is `on-demand` with a `NaN` duration: the duration comes from the catalog's video track.
 - When Playa's media timeline stops updating or goes away (for example, after a catalog update), the live edge stays at
   its last entry, since Playa keeps reporting that entry as its `duration`. The LIVE indicator can then stay lit behind
-  live, while a seek to live still reaches it.
+  live, and the LIVE button does nothing. After a seek on CMAF, nothing reaches live again until the next load.
 - When the media timeline covers the audio but not the selected video, the live edge (Playa's `duration`) and
   `currentTime` count different clocks, so the LIVE indicator stays off.
 
