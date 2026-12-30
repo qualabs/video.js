@@ -315,7 +315,7 @@ class OpenMoqAdapterCore extends EventTarget implements Partial<Video> {
     return anchor.currentTime + (performance.now() - anchor.wallTime) / 1000;
   }
 
-  // Playa's media timeline, or without one the live edge alone, which Playa can only jump to. The end moves only with
+  // Playa's seek window, or without one the live edge alone, which Playa can only jump to. The end moves only with
   // `progress`, so a seek to the end the store last read is still a seek to live.
   get seekable(): TimeRangeLike {
     const end = this.#seekableEnd;

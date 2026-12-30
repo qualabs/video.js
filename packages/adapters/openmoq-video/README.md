@@ -101,17 +101,20 @@ Its exports are internal and may change without a major release.
   timeline stops arriving (for example, from a stalled publisher). The window then stays open but empty, and a seek in
   it is a seek to live: Playa jumps to live while playing before any seek, and otherwise the seek settles where it is,
   with one `seeking` and one `seeked` and no error.
-- Without a media timeline, Playa resumes a pause at live, skipping what was published while paused. With one, playback
-  resumes where it paused: until the first seek, `play()` seeks there, or to the newest entry if Playa can no longer
-  fetch that point (for example, once the relay has dropped it). From the first seek, this one included, until the next
-  load, Playa no longer follows live on its own: it does not catch up or jump to live when playback falls behind, and
-  resumes each pause where it paused. A seek to live still reaches the edge by seeking to the newest entry.
+- Without a seek window, which needs a media timeline that covers every selected track, Playa resumes a pause at live,
+  skipping what was published while paused. With one, playback resumes where it paused: until the first seek, `play()`
+  seeks there, or to the newest entry if Playa can no longer fetch that point (for example, once the relay has dropped
+  it). From the first seek, this one included, until the next load, Playa no longer follows live on its own: it does not
+  catch up or jump to live when playback falls behind, and resumes each pause where it paused. A seek to live still
+  reaches the edge by seeking to the newest entry.
 - On CMAF, Playa fails a Player paused after `play()` and before its first frame once its 10 s first-frame deadline
   passes, so a first load paused that early reports a media error (3).
 - A recorded audio-only stream is `on-demand` with a `NaN` duration: the duration comes from the catalog's video track.
 - When Playa's media timeline stops updating or goes away (for example, after a catalog update), the live edge stays at
   its last entry, since Playa keeps reporting that entry as its `duration`. The LIVE indicator can then stay lit behind
   live, while a seek to live still reaches it.
+- When the media timeline covers the audio but not the selected video, the live edge (Playa's `duration`) and
+  `currentTime` count different clocks, so the LIVE indicator stays off.
 
 ## License
 
